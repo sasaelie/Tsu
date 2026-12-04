@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node worker/build.mjs --vercel",
+  "buildCommand": "node scripts/build-vercel.mjs",
   "outputDirectory": ".vercel-static",
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

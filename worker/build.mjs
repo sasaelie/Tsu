@@ -48,6 +48,7 @@ writeFileSync('dist/server/index.js','const assets = '+JSON.stringify(assets)+';
 if (process.env.VERCEL === '1' || process.argv.includes('--vercel')) {
   mkdirSync('server/generated', { recursive: true });
   cpSync('dist/server/index.js', 'server/generated/shop.mjs');
-  // Only the function serves storefront files, after the private access check.
+  // Vercel requires a nonempty static directory. The store itself stays behind the function.
   mkdirSync('.vercel-static', { recursive: true });
+  writeFileSync('.vercel-static/robots.txt', 'User-agent: *\nDisallow: /\n');
 }

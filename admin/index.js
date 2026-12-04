@@ -1,6 +1,7 @@
 const get = id => document.getElementById(id);
 const form = get('product-form');
 const settingsForm = get('settings-form');
+const countriesForm = get('countries-form');
 const profileForm = get('profile-form');
 const analyticsForm = get('analytics-form');
 let state;
@@ -58,8 +59,91 @@ function variantRow(variant = {}) {
   row.append(button('Retirer',()=>row.remove()));
   get('variants').append(row);
 }
+const mockupsField = form.elements.mockups;
+const mockupFiles = get('mockup-files');
+let supplierMockups = [];
+let editingRevision = 0;
+const manualMockups = ()=>[...new Set(mockupsField.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))];
+
+function previewMockups() {
+  const images = [...new Set([form.elements.image.value.trim(), ...manualMockups(), ...supplierMockups])];
+  get('mockup-preview').replaceChildren(...images.filter(url=>/^https:\/\//i.test(url) || url.startsWith('/media/mockups/')).map(url=>{
+    const thumbnail = document.createElement('img');
+    thumbnail.src = url;
+    thumbnail.alt = 'Aperçu du mockup';
+    thumbnail.loading = 'lazy';
+    const item = document.createElement('div');
+    item.append(thumbnail,button('Photo principale',()=>{
+      form.elements.image.value=url;
+      previewMockups();
+    }));
+    if (manualMockups().includes(url)) item.append(button('Retirer',()=>{
+      mockupsField.value=manualMockups().filter(value=>value!==url).join('\n');
+      if (form.elements.image.value===url) form.elements.image.value='';
+      previewMockups();
+    }));
+    return item;
+  }));
+}
+mockupsField.onchange = previewMockups;
+form.elements.image.onchange = previewMockups;
+
+async function uploadImage(file) {
+  if (file.size>24_000_000) throw new Error('Choisis une image de moins de 24 Mo.');
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  try {
+    const scale = Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+    canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  } finally {
+    bitmap.close();
+  }
+  for (const quality of [.84,.66,.48,.30]) {
+    const image = await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+    if (!image || image.type!=='image/webp' || image.size>480_000) continue;
+    const response = await fetch('/api/admin/mockups',{method:'POST',headers:{'Content-Type':'image/webp'},body:image});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Import impossible.');
+    return data.url;
+  }
+  throw new Error('Choisis une image plus petite ou un format JPG, PNG ou WebP.');
+}
+
+mockupFiles.onchange = async ()=>{
+  const files = [...mockupFiles.files];
+  const revision = editingRevision;
+  const status = get('mockup-status');
+  mockupFiles.disabled = true;
+  const submit = form.querySelector('button[type=submit]');
+  submit.disabled = true;
+  try {
+    if (files.length + manualMockups().length > 10) throw new Error('La galerie personnalisée accepte jusqu’à 10 images.');
+    for (const file of files) {
+      feedback(status,'Import de '+file.name+'…');
+      const url = await uploadImage(file);
+      if (revision!==editingRevision) return;
+      mockupsField.value = [...manualMockups(),url].join('\n');
+      if (!form.elements.image.value) form.elements.image.value=url;
+      previewMockups();
+    }
+    if (files.length) feedback(status,'Images ajoutées. Enregistre la fiche pour les afficher.','success');
+  } catch (error) {
+    if (revision===editingRevision) feedback(status,error.message,'error');
+  } finally {
+    mockupFiles.value = '';
+    mockupFiles.disabled = false;
+    submit.disabled = false;
+  }
+};
+
 function editProduct(product = {}) {
   form.reset();
+  editingRevision++;
+  supplierMockups = product.printfulMockups ?? [];
+  mockupsField.value = (product.mockups ?? []).join('\n');
+  feedback(get('mockup-status'),'');
   for (const key of ['id','name','image','fr','en','material','care','sizing','safety']) form.elements[key].value = product[key] ?? '';
   form.elements.type.value = product.type ?? 'tee';
   form.elements.price.value = product.price ? (product.price/100).toFixed(2) : '';
@@ -71,6 +155,7 @@ function editProduct(product = {}) {
   const variants = product.variants?.length ? product.variants : [{}];
   variants.forEach(variantRow);
   form.hidden = false;
+  previewMockups();
   form.elements.name.focus();
 }
 const brussels = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Brussels',dateStyle:'short',timeStyle:'short'});
@@ -113,15 +198,22 @@ function showCatalogSchedule(job) {
   const latest = date.format(new Date(job.last_attempt_at*1000));
   const labels = {error:'échec, reprise au prochain passage',partial:'certaines fiches seront revérifiées',ok:'passage réussi'};
   status.textContent = 'Dernier import automatique le '+latest+' · '+(labels[job.last_status] ?? 'en cours')+'.';
+  if (job.configured && Date.now()/1000-job.last_attempt_at > 3600) {
+    status.dataset.tone = 'error';
+    status.textContent += ' Aucun passage depuis plus d’une heure. Vérifie le planificateur.';
+  } else delete status.dataset.tone;
   if (!job.configured) status.textContent += ' La connexion du planificateur doit être rétablie.';
 }
 function renderProducts() {
   const list = get('product-list');
   list.replaceChildren();
-  if (!state.products.length) list.append(element('p','Aucun produit enregistré. Le catalogue de démonstration reste disponible.'));
-  for (const product of state.products) {
+  if (!state.products.length) list.append(element('p','Aucun produit enregistré.'));
+  const filter = get('product-filter').value;
+  const visible = state.products.filter(product=>filter==='all' || product.published===(filter==='published'));
+  if (state.products.length && !visible.length) list.append(element('p','Aucun produit dans cette vue.'));
+  for (const product of visible) {
     const row = element('div',null,'record');
-    const category = {tee:'T-shirts',sweat:'Pulls et sweats',acc:'Accessoires'}[product.type];
+    const category = {tee:'T-shirts',sweat:'Pulls et sweats',outer:'Vestes',acc:'Accessoires'}[product.type];
     const title = element('div',null,'product-summary');
     if (product.image) {
       const image = document.createElement('img');
@@ -132,7 +224,6 @@ function renderProducts() {
     }
     title.append(element('strong',product.name));
     const needs = [!category && 'catégorie',!product.price && 'prix',!product.variants.length && 'variantes'].filter(Boolean);
-    const ready = !needs.length && product.variants.every(variant=>variant.syncId);
     const details = element('p',[
       product.published ? 'Publié' : product.id.startsWith('pf-') ? 'Brouillon Printful' : 'Brouillon',
       category,product.price && euro(product.price),product.variants.length+' variante(s)',
@@ -141,36 +232,19 @@ function renderProducts() {
     title.append(details);
     const controls = element('div',null,'product-actions');
     controls.append(button(product.published ? 'Modifier' : 'Vérifier la fiche',()=>editProduct(product)));
-    if (product.id.startsWith('pf-') && !product.published && ready) {
-      controls.append(button('Valider et publier',control=>run(control,async ()=>{
-        await api('products',{...product,published:true});
-        await refresh();
-        notice(product.name+' est visible dans '+category+'.','success');
-      })));
-    }
     row.append(title,controls);
     list.append(row);
   }
 }
 function refreshSettings() {
   for(const key of ['tagFr','tagEn','pitchFr','pitchEn']) settingsForm.elements[key].value = state.settings[key] ?? '';
-  settingsForm.elements.be.checked = state.settings.countries.includes('BE');
-  settingsForm.elements.fr.checked = state.settings.countries.includes('FR');
+  countriesForm.elements.be.checked = state.settings.countries.includes('BE');
+  countriesForm.elements.fr.checked = state.settings.countries.includes('FR');
   get('printful-status').textContent = state.printful ? 'Connecté à '+(state.printfulStore ?? 'Printful')+'.' : 'Printful à connecter.';
-  get('printful-next').hidden = !state.printful;
   get('printful-credentials-label').textContent = state.printful ? 'Remplacer le jeton' : 'Configurer la connexion';
   get('printful-credentials').open = !state.printful;
   get('printful-credentials').hidden = false;
 }
-function tab(id) {
-  document.querySelectorAll('main > section').forEach(section=>{section.hidden = section.id !== id;});
-  document.querySelectorAll('[data-tab]').forEach(control=>{
-    if(control.dataset.tab === id) control.setAttribute('aria-current','true');
-    else control.removeAttribute('aria-current');
-  });
-  if (id === 'products') syncCatalog();
-}
-document.querySelectorAll('[data-tab]').forEach(control=>{control.onclick=()=>tab(control.dataset.tab);});
 const analyticsFeedback=(message,tone)=>feedback(get('analytics-status'),message,tone);
 function showAnalyticsSettings(data) {
   for (const field of ['testId','productionId','searchConsole']) analyticsForm.elements[field].value=data[field];
@@ -181,7 +255,8 @@ function showAnalyticsSettings(data) {
 async function loadAnalyticsSettings() {
   showAnalyticsSettings(await api('analytics'));
 }
-document.querySelector('[data-tab="settings"]').addEventListener('click',()=>{
+get('google-settings').addEventListener('toggle',()=>{
+  if (!get('google-settings').open) return;
   if (analyticsForm.querySelector('button').disabled) run(null,loadAnalyticsSettings,analyticsFeedback);
 });
 analyticsForm.onsubmit=event=>{
@@ -199,6 +274,7 @@ get('refresh-orders').onclick = event=>run(event.currentTarget,refresh);
 form.onsubmit = event=>{
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
+  data.mockups = manualMockups();
   data.price = Math.round(Number(data.price)*100);
   data.published = form.elements.published.checked;
   data.featured = form.elements.featured.checked;
@@ -220,6 +296,7 @@ const profileKeys = [
 function populateProfile() {
   const profile = state.profile ?? {};
   get('trial-shipping-note').hidden = !profile.shippingPreview;
+  profileForm.elements.shippingConfirmed.checked = profile.shippingPreview === false;
   for (const key of profileKeys) profileForm.elements[key].value = profile[key] ?? '';
   for (const country of ['BE','FR']) {
     const rule = profile.shipping?.[country];
@@ -233,6 +310,7 @@ profileForm.onsubmit = event=>{
   const formData = new FormData(profileForm);
   const data = Object.fromEntries(profileKeys.map(key=>[key,formData.get(key)]));
   data.shipping = {};
+  data.shippingConfirmed = formData.has('shippingConfirmed');
   return run(event.submitter,async ()=>{
     for (const country of ['BE','FR']) {
       const [fee,min,max] = ['Fee','Min','Max'].map(key=>formData.get(country+key));
@@ -245,19 +323,20 @@ profileForm.onsubmit = event=>{
     notice('Coordonnées et livraison mises à jour.','success');
   });
 };
-settingsForm.onsubmit = event=>{
+function saveSettings(event) {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(settingsForm));
-  data.countries = [data.be && 'BE',data.fr && 'FR'].filter(Boolean);
+  const editingCountries = event.currentTarget===countriesForm;
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  if (editingCountries) {
+    data.countries = [data.be && 'BE',data.fr && 'FR'].filter(Boolean);
+  }
   return run(event.submitter,async ()=>{
-    await api('settings',data);
-    notice('Boutique mise à jour.','success');
+    state.settings = await api('settings',data);
+    notice(editingCountries ? 'Pays de livraison enregistrés.' : 'Boutique mise à jour.','success');
   });
-};
-get('open-products').onclick = ()=>{
-  tab('products');
-  document.querySelector('[data-tab="products"]').focus();
-};
+}
+settingsForm.onsubmit = saveSettings;
+countriesForm.onsubmit = saveSettings;
 get('printful-form').onsubmit = event=>{
   event.preventDefault();
   const form = event.currentTarget;
@@ -276,6 +355,7 @@ async function syncCatalog() {
   control.disabled = true;
   feedback(status,'Recherche de nouveaux produits Printful…');
   let added = 0;
+  let updated = 0;
   let failed = 0;
   let total;
   try {
@@ -283,6 +363,7 @@ async function syncCatalog() {
     do {
       const result = await api('printful/import',{offset});
       added += result.added;
+      updated += result.updated ?? 0;
       failed += result.failed;
       total = result.total ?? total;
       offset = result.next;
@@ -293,7 +374,8 @@ async function syncCatalog() {
     const summary = added ? added+' nouveau(x) produit(s) en brouillon.' :
       total === 0 ? 'Aucun produit disponible dans ta boutique Printful.' : 'Aucun nouveau produit à importer.';
     const details = failed ? ' '+failed+' fiche(s) n’ont pas pu être lues. Tu peux actualiser.' : '';
-    feedback(status,summary+details,failed ? 'error' : added ? 'success' : 'neutral');
+    const completed = updated ? ' '+updated+' fiche(s) existante(s) complétée(s).' : '';
+    feedback(status,summary+completed+details,failed ? 'error' : added || updated ? 'success' : 'neutral');
   } catch (error) {
     feedback(status,error.message,'error');
   } finally {
@@ -340,11 +422,18 @@ async function showSupport(openTicket) {
   const list = get('support-list');
   list.replaceChildren();
   if (!data.tickets.length) list.append(element('p','Aucun ticket client.'));
-  for (const ticket of data.tickets) {
+  const tickets = [...data.tickets].sort((a,b)=>Number(b.status==='open')-Number(a.status==='open'));
+  for (const ticket of tickets) {
     const entry = element('details',null,'record');
-    entry.open=ticket.id===openTicket;
+    entry.id='ticket-'+ticket.id;
+    entry.tabIndex=-1;
+    entry.open=String(ticket.id)===String(openTicket);
     entry.append(element('summary',ticket.subject+' · '+(ticket.status==='open'?'Ouvert':'Fermé')),element('p',ticket.email));
-    if (ticket.order_id) entry.append(element('p','Commande '+ticket.order_id));
+    if (ticket.order_id) {
+      const orderLink = element('a','Commande '+ticket.order_id);
+      orderLink.href = adminUrl('orders',{order:ticket.order_id});
+      entry.append(orderLink);
+    }
     for (const message of ticket.messages) {
       const line=element('p',message.message);
       line.style.whiteSpace='pre-wrap';
@@ -389,16 +478,6 @@ get('announcement-form').onsubmit=event=>{
   });
 };
 get('refresh-customers').onclick=event=>run(event.currentTarget,showSupport);
-document.querySelector('[data-tab="customers"]').addEventListener('click',()=>run(null,showSupport));
-const initialTab = new URLSearchParams(location.search).get('tab');
-tab(['products','settings','profile','printful','orders','customers','journal'].includes(initialTab) ? initialTab : 'products');
-run(null,async ()=>{
-  await refresh();
-  if (!get('products').hidden) await syncCatalog();
-  if (!get('customers').hidden) await showSupport();
-  if (!get('journal').hidden) await refreshJournal();
-  if (!get('settings').hidden) await run(null,loadAnalyticsSettings,analyticsFeedback);
-});
 
 const journalForm=get('journal-form');
 const journalRows=get('journal-items');
@@ -432,7 +511,7 @@ function editJournal(edition={}) {
   journalForm.hidden=false;
   journalForm.elements.week.focus();
 }
-async function refreshJournal(){
+async function refreshJournal(openEdition){
   const {editions}=await api('journal');
   const list=get('journal-editions');
   list.replaceChildren();
@@ -446,14 +525,62 @@ async function refreshJournal(){
     } else entry.append(button('Relire et modifier',()=>editJournal(edition)));
     list.append(entry);
   }
-  const results=await Promise.allSettled([refreshWatch(editions),refreshArticles(),api('editorial-ai').then(showEditorialAi, error=>feedback(get('ai-status'),error.message,'error'))]);
-  const failed=results.find(result=>result.status==='rejected');
-  if (failed) throw failed.reason;
+  await refreshWatch(editions);
+  const edition = editions.find(item=>item.week===openEdition && !item.publishedAt);
+  if (edition) editJournal(edition);
 }
 get('journal-new').onclick=()=>editJournal();
-get('journal-refresh').onclick=e=>run(e.currentTarget,refreshJournal);
+get('journal-refresh').onclick=e=>run(e.currentTarget,()=>openJournalView(new URLSearchParams(location.search)));
 get('journal-add-item').onclick=()=>addJournalItem();
-document.querySelector('[data-tab="journal"]').addEventListener('click',()=>run(null,refreshJournal));
+async function openJournalView(params) {
+  const selected = params.get('view');
+  const view = ['watch','carousel'].includes(selected) ? selected : 'articles';
+  for (const panel of document.querySelectorAll('[data-journal-panel]')) panel.hidden = panel.dataset.journalPanel!==view;
+  for (const control of document.querySelectorAll('[data-journal]')) {
+    if (control.dataset.journal===view) control.setAttribute('aria-current','page');
+    else control.removeAttribute('aria-current');
+  }
+  if (view==='watch') await refreshJournal(params.get('edition'));
+  if (view==='articles') await Promise.all([refreshArticles(params.get('article')),loadEditorialAi()]);
+  if (view==='carousel') await refreshCarousel();
+}
+for (const control of document.querySelectorAll('[data-journal]')) {
+  control.onclick = ()=>navigate('journal',{view:control.dataset.journal});
+}
+async function refreshCarousel() {
+  renderCarousel((await api('journal/carousel')).scenes);
+}
+
+function renderCarousel(scenes) {
+  const list = get('carousel-list');
+  list.replaceChildren();
+  for (const scene of scenes) {
+    const row = element('div',null,'record carousel-record');
+    const image = element('img');
+    image.src = scene.image;
+    image.alt = '';
+    image.width = 120;
+    image.height = 80;
+    const copy = element('div');
+    const status = !scene.visible ? 'Retirée du carrousel' : scene.available ? 'Visible'
+      : 'En attente des produits associés';
+    copy.append(element('strong',scene.title),element('p',status));
+    row.append(image,copy,button(scene.visible ? 'Retirer' : 'Remettre',control=>run(control,async ()=>{
+      const {scenes:updated} = await api('journal/carousel',{slug:scene.slug,visible:!scene.visible});
+      renderCarousel(updated);
+      feedback(get('carousel-status'),scene.visible ? 'Planche retirée.' : 'Planche réactivée.','success');
+    },(message,tone)=>feedback(get('carousel-status'),message,tone))));
+    list.append(row);
+  }
+}
+
+function loadEditorialAi() {
+  return api('editorial-ai').then(showEditorialAi,error=>feedback(get('ai-status'),error.message,'error'));
+}
+get('ai-settings').addEventListener('toggle',()=>{
+  if (get('ai-settings').open) run(null,loadEditorialAi);
+});
+
 journalForm.onsubmit=e=>{
   e.preventDefault();
   const publish=e.submitter.value==='publish';
@@ -484,7 +611,7 @@ function editArticle(article={}) {
   updateEditorialDraftContext();
 }
 get('article-new').onclick=()=>{editArticle();articleForm.elements.slug.focus();};
-async function refreshArticles() {
+async function refreshArticles(openSlug) {
   const {articles}=await api('journal/articles');
   const list=get('journal-articles');
   list.replaceChildren();
@@ -497,6 +624,12 @@ async function refreshArticles() {
       entry.append(' ',link);
     }
     list.append(entry);
+  }
+  if (!articles.length) list.append(element('p','Aucun article créé depuis l’administration.'));
+  const selected = articles.find(article=>article.slug===openSlug);
+  if (selected) {
+    editArticle(selected);
+    articleForm.elements.titleFr.focus();
   }
 }
 articleForm.onsubmit=e=>{
@@ -626,6 +759,12 @@ function showEditorialAction() {
   feedback(get('ai-request-status'),'');
 }
 aiRequest.elements.action.onchange=showEditorialAction;
+get('article-ai').onclick=()=>{
+  get('journal-ai').open = true;
+  aiRequest.elements.action.value = 'edit';
+  showEditorialAction();
+  get('journal-ai').querySelector('summary').focus();
+};
 articleForm.elements.titleFr.addEventListener('input',updateEditorialDraftContext);
 showEditorialAction();
 
@@ -651,6 +790,7 @@ function showEditorialAi(state) {
   aiConfig.elements.provider.value=state.provider;
   const provider=state.providers.find(entry=>entry.id===state.provider);
   setEditorialModels(provider,state.model);
+  get('journal-ai-connect').hidden=state.connected;
   aiRequest.querySelector('[type="submit"]').disabled=!state.connected;
   get('ai-chat-open').disabled=!state.connected;
   get('ai-chat-open').textContent='Parler à '+provider.name;

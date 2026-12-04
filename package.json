@@ -1,0 +1,18 @@
+{
+  "name": "tsu-shop",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "node worker/build.mjs",
+    "test": "node worker/build.mjs && node --test tests/*.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
+  }
+}

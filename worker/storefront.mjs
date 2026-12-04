@@ -9,6 +9,10 @@ const catalogDepartments = {
     descFr:'Des pulls et sweats inspirés du manga et de la culture otaku.',
     descEn:'Sweatshirts and hoodies inspired by manga and otaku culture.'
   },
+  outer: {
+    path:'/collections/vestes', enPath:'/en/collections/jackets', fr:'Vestes', en:'Jackets',
+    descFr:'Vestes et gilets de la collection TSŪ.', descEn:'Jackets and vests from the TSŪ collection.'
+  },
   acc: {
     path:'/collections/accessoires', enPath:'/en/collections/accessories', fr:'Accessoires', en:'Accessories',
     descFr:'Casquettes, bobs et accessoires inspirés de la culture otaku.',
@@ -62,11 +66,22 @@ function safePhoto(value) {
   } catch { return ''; }
 }
 function shopPicture(product, detail = false) {
-  const image = safePhoto(product.image);
+  const image = galleryImages(product)[0];
   const loading = detail ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"';
   return image
     ? '<div class="picture product-photo"><img '+loading+' src="'+htmlEscape(image)+'" alt="'+htmlEscape(product.name)+'"></div>'
     : '<div class="picture product-placeholder" aria-hidden="true">TSŪ</div>';
+}
+
+function productGallery(product,en) {
+  const images = galleryImages(product);
+  if (images.length<2) return shopPicture(product,true);
+  const buttons = images.map((url,index)=>
+    '<button type="button" aria-pressed="'+(index===0)+'" data-image="'+htmlEscape(url)+'" aria-label="'+
+    local(en,'Afficher la photo ','Show image ')+(index+1)+'"><img src="'+htmlEscape(url)+'" alt="" loading="lazy"></button>'
+  ).join('');
+  return '<div class="product-gallery">'+shopPicture(product,true)+'<div class="gallery-thumbs" role="group" aria-label="'+
+    local(en,'Photos du produit','Product photos')+'">'+buttons+'</div></div>';
 }
 
 function cards(items,en) {
@@ -87,9 +102,9 @@ function catalogLinks(types,path,en) {
 
 function storefrontHeader(path,settings,en,departments) {
   return '<div class="bar">'+local(en,'Impression à la demande','Print on demand')+' · '+htmlEscape(countriesLabel(settings,en))+'</div>'+
-    '<header class="site-header"><a class="brand" href="'+languagePath('/',en)+'" aria-label="TSŪ">TSŪ<span aria-hidden="true">✷</span></a>'+
+    '<header class="site-header"><a class="brand" href="'+languagePath('/',en)+'" aria-label="'+local(en,'TSŪ, accueil','TSŪ home')+'">TSŪ<span aria-hidden="true">✷</span></a>'+
     '<nav aria-label="'+local(en,'Navigation principale','Main navigation')+'">'+
-    navLink('/',en,'Accueil','Home')+'<details class="shop-menu"><summary>'+local(en,'Boutique','Shop')+'</summary>'+
+    '<details class="shop-menu"><summary>'+local(en,'Magasin','Shop')+'</summary>'+
     catalogLinks(departments,path,en)+'</details>'+navLink('/blog',en,'Journal','Journal')+'</nav>'+
     '<div class="actions"><a class="account-link" href="'+local(en,'/espace-client','/en/account')+'">'+local(en,'Espace client','Customer account')+'</a>'+
     '<a class="language-link" hreflang="'+local(en,'en','fr')+'" href="'+languagePath(path,!en)+'" aria-label="'+local(en,'English','Français')+'">'+local(en,'EN','FR')+'</a>'+
@@ -159,7 +174,7 @@ function productContent(product,settings,en) {
     navLink(catalogPath,en,'Boutique','Shop')+'<span aria-hidden="true">›</span>'+
     navLink(catalogDepartments[product.type].path,en,typeName(product.type,false),typeName(product.type,true))+
     '<span aria-hidden="true">›</span><span aria-current="page">'+htmlEscape(product.name)+'</span></nav>'+
-    '<article class="product-page"><div class="product-art">'+shopPicture(product,true)+'</div><div class="product-info">'+
+    '<article class="product-page"><div class="product-art">'+productGallery(product,en)+'</div><div class="product-info">'+
     '<h1>'+htmlEscape(product.name)+'</h1><p class="product-price">'+storefrontMoney(product.price,en)+'</p>'+
     (descriptions ? '<p class="preserve-lines">'+htmlEscape(descriptions)+'</p>' : '')+
     '<form id="product-actions" data-product="'+htmlEscape(product.id)+'">'+
@@ -295,7 +310,8 @@ async function renderStorefront(request,env) {
     heading+' · '+local(en,'Informations de la boutique TSŪ.','TSŪ store information.'),155);
   const journalImage = page==='article' ? staticArticleImage(route.article) :
     ['blog','edition','focus'].includes(page) ? journalImages.watch : null;
-  const imageUrl=safePhoto(product?.image) || origin+(journalImage?.path ?? '/room.webp');
+  const productImages = product ? galleryImages(product).map(url=>new URL(url,origin).href) : [];
+  const imageUrl=productImages[0] || origin+(journalImage?.path ?? '/room.webp');
   const paymentMode=await checkoutMode(env,settings,profile);
   const offer = product && indexable && paymentMode==='live' && canViewProduct(product,false) &&
     product.variants.some(variant=>variant.syncId) ? {
@@ -303,7 +319,7 @@ async function renderStorefront(request,env) {
     } : null;
   const schema = product ? {
     '@context':'https://schema.org','@type':'Product',name:product.name,
-    ...(safePhoto(product.image) ? {image:safePhoto(product.image)} : {}),
+    ...(productImages.length ? {image:productImages} : {}),
     ...(product[en?'en':'fr'] || product[en?'fr':'en'] ? {description} : {}),
     ...(product.material ? {material:product.material} : {}),
     ...(offer ? {offers:offer} : {}),
@@ -332,6 +348,13 @@ async function renderStorefront(request,env) {
     [schema,breadcrumbsSchema].filter(Boolean).map(data=>'<script type="application/ld+json">'+jsonScript(data)+'</script>').join('');
   const journalTrail=journalCrumbs ? '<nav class="breadcrumbs" aria-label="'+local(en,'Fil d’Ariane','Breadcrumbs')+'">'+
     navLink('/blog',en,'Journal','Journal')+'<span aria-hidden="true">›</span><span aria-current="page">'+htmlEscape(heading)+'</span></nav>' : '';
+  const analyticsMode=env.TSU_INDEXABLE==='true' && paymentMode!=='test'?'live':'test';
+  const measurementId=analyticsMode==='live'?measurement.productionId:measurement.testId;
+  const containerId=/^GTM-[A-Z0-9]{4,20}$/.test(env.TSU_GTM_TEST_ID ?? '') && analyticsMode==='test' &&
+    !checkoutReturn && !searchParams.has('checkout') ? env.TSU_GTM_TEST_ID : null;
+  const analyticsPath=languagePath(path,en);
+  const analytics=gaMeasurementPattern.test(measurementId??'') ? {id:measurementId,mode:analyticsMode,path:analyticsPath}
+    : containerId ? {containerId,mode:analyticsMode,path:analyticsPath} : null;
   let main;
   if (page==='home') main = homeContent(published,settings,en,member)+(!checkoutReturn ? editorialPromo(en) : '');
   else if (page==='product') main = productContent(product,settings,en);
@@ -344,9 +367,9 @@ async function renderStorefront(request,env) {
     const articleList=articles.length ? '<ul class="release-list">'+articles.map(article=>'<li>'+
       navLink(journalArticlePath(article.slug),Boolean(en && article.titleEn && article.bodyEn),htmlEscape(article.titleFr),htmlEscape(article.titleEn))+'</li>').join('')+'</ul>' : '';
     const content = page==='about' ? aboutEditorial(en) : page==='faq' ? faqEditorial(en) :
-      page==='blog' ? articleList+journalEditorial(en,editions)+editorialSponsor(env,en) :
+      page==='blog' ? articleList+journalEditorial(en,editions,publiclyAvailable,await journalSceneVisibility(env))+editorialSponsor(env,en) :
         page==='archive' ? articleList+editionList(editions,en)+focusList(editions,en)+'<p>'+navLink('/blog/5-mangas-novembre-2026',en,'Sélection de novembre 2026','November 2026 selection')+'</p>' :
-        page==='edition' ? editionEditorial(edition,en) : page==='focus' ? focusArticle(edition,en) : articleEditorial(route.article,en);
+        page==='edition' ? editionEditorial(edition,en) : page==='focus' ? focusArticle(edition,en) : articleEditorial(route.article,en,publiclyAvailable);
     main = '<'+(page==='blog'?'section':'article')+' class="shop-section info-page editorial">'+journalTrail+'<h1>'+htmlEscape(heading)+'</h1>'+
       content+'</'+(page==='blog'?'section':'article')+'>';
   }
@@ -358,14 +381,11 @@ async function renderStorefront(request,env) {
   }
   else main = '<article class="shop-section info-page"><h1>'+htmlEscape(heading)+'</h1>'+
     (page==='missing' ? (route.id ? navLink(catalogPath,en,'Retour à la boutique','Back to the shop') : navLink('/blog',en,'Retour au Journal','Back to the Journal')) : infoPage(page,settings,profile,en))+
-    (page==='privacy' && (measurement.productionId || measurement.testId) ?
+    (page==='privacy' && (measurement.productionId || measurement.testId || containerId) ?
       '<h2>'+local(en,'Mesure d’audience','Audience measurement')+'</h2><p>'+
       local(en,'Avec ton consentement, Google Analytics mesure les visites, les clics vers la boutique et les étapes d’achat. Tu peux retirer ton consentement dans « Préférences de statistiques » en bas du site.',
         'With your consent, Google Analytics measures visits, clicks to the shop and shopping activity. You can withdraw consent under “Statistics preferences” at the bottom of the site.')+'</p>' : '')+
     '</article>';
-  const analyticsMode=env.TSU_INDEXABLE==='true' && paymentMode!=='test'?'live':'test';
-  const measurementId=analyticsMode==='live'?measurement.productionId:measurement.testId;
-  const analytics=gaMeasurementPattern.test(measurementId??'')?{id:measurementId,mode:analyticsMode,path:languagePath(path,en)}:null;
   if (page==='home' && analyticsTest && analytics?.mode==='test' && !checkoutReturn &&
       await ownerSession(request,env,request.headers.get('oai-authenticated-user-id'))) {
     main=analyticsTestControls(en)+main;

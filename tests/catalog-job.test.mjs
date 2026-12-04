@@ -20,7 +20,7 @@ test('le catalogue en tâche de fond résiste aux reprises et conserve les publi
   const invoke=()=>app.fetch(new Request(route,{method:'POST',headers:{authorization:'Bearer '+env.TSU_CATALOG_CRON_SECRET}}),env);
   const product=(id)=>({id,name:'T-shirt '+id});
   const catalog=Array.from({length:9},(_,index)=>product(index+1));
-  const past={id:'pf-1',name:'Ma description éditée',published:true,variants:[{syncId:1001}]};
+  const past={id:'pf-1',name:'Ma description éditée',fr:'Mon texte manuel',price:1850,published:true,variants:[{syncId:1001}]};
   db.prepare('INSERT INTO products VALUES(?,?)').run(past.id,JSON.stringify(past));
   const receiptId='09bc1166-c290-4d97-9119-c9b245917fa5';
   db.prepare('INSERT INTO withdrawals (id,order_ref,customer_name,email,items,lang,received_at) VALUES(?,?,?,?,?,?,?)').run(
@@ -47,7 +47,14 @@ test('le catalogue en tâche de fond résiste aux reprises et conserve les publi
       const offset=Number(url.searchParams.get('offset'));
       return Response.json({result:catalog.slice(offset,offset+8),paging:{total:catalog.length}});
     }
+    if(url.pathname==='/products/44') return Response.json({result:{product:{title:'Fleece Vest',description:'• 100% polyester'}}});
+    if(url.pathname==='/products/44/sizes') return Response.json({result:{size_tables:[
+      {type:'product_measure',unit:'inches',measurements:[{type_label:'Length',values:[{size:'M',value:'25'}]}]}
+    ]}});
     const id=Number(url.pathname.split('/').pop());
+    if(id===9) return Response.json({result:{sync_product:{id,name:'Jacket test'},sync_variants:[
+      {id:1009,synced:true,currency:'EUR',retail_price:'42.00',size:'M',product:{product_id:44,name:'Fleece Vest'},files:[{type:'default',preview_url:'https://cdn.example/design.png'},{type:'preview',preview_url:'https://cdn.example/mockup.jpg'}]}
+    ]}});
     if(detailFailed&&id===2)return new Response(null,{status:503});
     return Response.json({result:{sync_product:product(id),sync_variants:[{id:id+1000,synced:true,currency:'EUR',retail_price:'14.90'}]}});
   });
@@ -76,5 +83,14 @@ test('le catalogue en tâche de fond résiste aux reprises et conserve les publi
   assert.ok(db.prepare('SELECT acknowledged_at FROM withdrawals WHERE id=?').get(receiptId).acknowledged_at);
   assert.equal(db.prepare('SELECT count(*) AS n FROM products').get().n,9);
   assert.equal(db.prepare("SELECT count(*) AS n FROM products WHERE json_extract(data,'$.published')=0").get().n,8);
-  assert.deepEqual(JSON.parse(db.prepare('SELECT data FROM products WHERE id=?').get(past.id).data),past);
+  const previous=JSON.parse(db.prepare('SELECT data FROM products WHERE id=?').get(past.id).data);
+  for(const key of Object.keys(past)) assert.deepEqual(previous[key],past[key]);
+  assert.match(previous.en,/TSŪ/);
+  const jacket=JSON.parse(db.prepare('SELECT data FROM products WHERE id=?').get('pf-9').data);
+  assert.equal(jacket.type,'outer');
+  assert.equal(jacket.price,4200);
+  assert.equal(jacket.material,'100% polyester');
+  assert.match(jacket.sizing,/Length \(in\) : M 25/);
+  assert.equal(jacket.published,false);
+  assert.deepEqual(jacket.printfulMockups,['https://cdn.example/mockup.jpg']);
 });

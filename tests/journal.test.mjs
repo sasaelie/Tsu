@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -71,6 +71,49 @@ test('les éditions successives restent accessibles dans les archives et flux RS
     .run('essai',JSON.stringify(article),JSON.stringify(article));
   assert.match(await read('/blog/article-essai'), /href="https:\/\/editeur\.example\.test\/fiche"/);
   assert.ok(!(await read('/en/blog/feed.xml')).includes('article-essai'));
+  for (const [id,name,type,published] of [
+    ['tee-look','Tee Look','tee',true], ['sweat-look','Sweat Look','sweat',true],
+    ['hidden-look','Hidden Jacket','outer',false]
+  ]) db.prepare('INSERT INTO products (id,data) VALUES (?,?)').run(id,JSON.stringify({
+    id,name,type,published,price:2000,image:'https://img.example.test/'+id+'.webp',variants:[]
+  }));
+  const lookbook = await read('/blog');
+  const hasScene = slug => existsSync('dist/journal-looks-'+slug+'.webp');
+  const scenes = ['pluie','skatepark','nuit'].filter(hasScene);
+  assert.equal(lookbook.includes('class="journal-carousel"'), scenes.length > 0);
+  assert.doesNotMatch(lookbook,/journal-lookbook/);
+  assert.ok(!lookbook.includes('href="/produits/tee-look/tee-look"'));
+  assert.ok(!lookbook.includes('src="https://img.example.test/sweat-look.webp"'));
+  assert.ok(!lookbook.includes('hidden-look'));
+  assert.ok(!lookbook.includes('journal-vestiaire-otaku.webp'));
+  assert.doesNotMatch(await read('/en/blog'), /journal-lookbook/);
+
+  assert.ok(!lookbook.includes('journal-looks-tsu.webp'));
+  const sceneProducts = [
+    ['pf-498553391','T-shirt Jojo','tee'], ['pf-498571137','Pull Full Métal','sweat'],
+    ['pf-498581221','Bonnet Uzumaki','acc']
+  ];
+  for (const [id,name,type] of sceneProducts) {
+    db.prepare('INSERT INTO products (id,data) VALUES (?,?)').run(id,JSON.stringify({
+      id,name,type,published:true,price:2000,image:'https://img.example.test/'+id+'.webp',variants:[]
+    }));
+  }
+  const illustratedJournal = await read('/blog');
+  assert.equal(illustratedJournal.includes('src="/journal-looks-tsu.webp"'),hasScene('tsu'));
+  for (const scene of scenes) {
+    const path = '/journal-looks-'+scene+'.webp';
+    assert.ok(illustratedJournal.includes('src="'+path+'"'));
+    const image = await app.fetch(new Request('https://tsu.example.test'+path), env);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/webp');
+  }
+  assert.equal(illustratedJournal.includes('/journal-carousel.js'),scenes.length>0 || hasScene('tsu'));
+  assert.equal((illustratedJournal.match(/src="\/journal-looks-[^"]+\.webp"/g) ?? []).length, scenes.length+Number(hasScene('tsu')));
+  assert.doesNotMatch(illustratedJournal, /data-look-step/);
+  for (const [id] of sceneProducts) assert.ok(!illustratedJournal.includes('href="/produits/'+id+'/'));
+  assert.equal((await read('/en/blog')).includes('At the skatepark'),hasScene('skatepark'));
+  db.prepare("UPDATE products SET data=json_set(data,'$.published',json('false')) WHERE id=?").run(sceneProducts[0][0]);
+  assert.ok(!(await read('/blog')).includes('journal-looks-tsu.webp'));
   const selection = await read('/blog/5-mangas-novembre-2026');
   for (const slug of ['spy-x-family','les-carnets-de-lapothicaire','latelier-des-sorciers','alice-in-borderland']) {
     for (const region of ['be','fr']) assert.ok(selection.includes('https://www.justwatch.com/'+region+'/serie/'+slug));
@@ -92,6 +135,22 @@ test('les éditions successives restent accessibles dans les archives et flux RS
     assert.equal(response.status,200,endpoint+': '+JSON.stringify(json));
     return json;
   };
+  const origin = 'https://tsu.example.test';
+  const unauthenticated = await app.fetch(new Request(origin+'/api/admin/journal/carousel'),env);
+  assert.equal(unauthenticated.status,401);
+  if (hasScene('skatepark')) {
+    await post('journal/carousel',{slug:'skatepark',visible:false});
+    assert.doesNotMatch(await read('/blog'), /journal-looks-skatepark\.webp/);
+    assert.doesNotMatch(await read('/en/blog'), /journal-looks-skatepark\.webp/);
+    await post('journal/carousel',{slug:'skatepark',visible:true});
+    assert.match(await read('/blog'), /journal-looks-skatepark\.webp/);
+  }
+  await post('settings',{tagFr:'Une boutique belge'});
+  const delivery = await post('settings',{countries:['BE']});
+  assert.equal(delivery.tagFr,'Une boutique belge');
+  const shop = await post('settings',{pitchFr:'Des créations originales'});
+  assert.deepEqual(shop.countries,['BE']);
+
   await post('editorial-ai',{model:'agnes-2.5-flash',key:'fake-secret-agnes-local'});
   const proposal=await post('editorial-ai/generate',{action:'write',brief:'Rédige un article français sur la broderie.'});
   assert.equal(proposal.fields.bodyFr,'Première proposition française.');

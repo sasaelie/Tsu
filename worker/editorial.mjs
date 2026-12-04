@@ -225,9 +225,7 @@ function mangaDate(value,en) {
 }
 const journalImages = {
   watch: {path:'/journal-manga-anime.webp',fr:'Un manga ouvert, un calendrier et un écran de télévision illustrés dans le style TSŪ.',
-    en:'An open manga, a calendar and a television illustrated in the TSŪ style.'},
-  wardrobe: {path:'/journal-vestiaire-otaku.webp',fr:'Trois silhouettes streetwear avec un t-shirt clair, un sweat bleu et une surchemise.',
-    en:'Three streetwear outfits with a light T-shirt, a blue hoodie and an overshirt.'}
+    en:'An open manga, a calendar and a television illustrated in the TSŪ style.'}
 };
 const referenceCalendars = [
   ['Kana · Planning manga','https://www.kana.fr/planning/'],
@@ -237,7 +235,7 @@ const referenceCalendars = [
   ['AnimeTracker · Calendrier de diffusion','https://animetracker.fr/calendrier']
 ];
 const practicalJournal = new Set(['taille-t-shirt-oversize','entretien-t-shirt-imprime-brode']);
-const staticArticleImage=article=>article.selection ? journalImages.watch : journalImages.wardrobe;
+const staticArticleImage=article=>article.selection ? journalImages.watch : null;
 const editorialRevision='2026-11-24';
 
 function journalFigure(image,en,priority=false) {
@@ -249,7 +247,97 @@ function journalCard(item,en) {
   return '<li><h3>'+navLink('/blog/'+item.slug,en,item.fr,item.en)+'</h3><p>'+
     htmlEscape(local(en,item.descFr,item.descEn))+'</p></li>';
 }
-function journalEditorial(en,editions) {
+const lookbookStyles = {
+  tee: ['Jean droit et baskets claires', 'Straight-leg jeans and light trainers',
+    'Porte le t-shirt sur un jean droit. Des baskets claires laissent le motif attirer le regard.',
+    'Wear the tee with straight-leg jeans. Light trainers keep the focus on the graphic.'],
+  sweat: ['Cargo et baskets sobres', 'Cargo trousers and understated trainers',
+    'Associe le pull à un cargo droit et des baskets sobres. Un pantalon uni laisse respirer le visuel.',
+    'Pair the sweatshirt with straight-leg cargos and understated trainers. Solid trousers let the graphic stand out.'],
+  outer: ['Superpositions de mi-saison', 'Mid-season layers',
+    'Superpose la veste à un t-shirt clair et associe-la à un pantalon ample.',
+    'Layer the jacket over a light tee and pair it with loose-cut trousers.'],
+  acc: ['Denim et détail manga', 'Denim and a manga detail',
+    'Ajoute ce couvre-chef à un t-shirt uni et à une veste en denim pour un clin d’œil discret.',
+    'Add this hat to a plain tee and denim jacket for a subtle manga reference.']
+};
+
+const journalSceneProducts = ['pf-498553391','pf-498571137','pf-498581221'];
+
+function journalSceneDefinitions() {
+  return [
+    ['pluie','Sous les rails','Under the railway','Sweat Sasuke avec un cargo et bob Akatsuki avec une veste en jean.',
+      'Sasuke hoodie with cargo trousers and Akatsuki bucket hat with a denim jacket.'],
+    ['skatepark','Au skatepark','At the skatepark','Sweat To Be Continued et veste sans manches Uzumaki de face, avec sa spirale brodée.',
+      'To Be Continued hoodie and a front view of the sleeveless Uzumaki jacket with its embroidered spiral.'],
+    ['nuit','Dans une ruelle de nuit','In a lane at night','Sweat Shinjekin avec un jean bordeaux et casquette Akatsuki avec un trench beige.',
+      'Shinjekin hoodie with burgundy jeans and Akatsuki cap with a beige trench coat.'],
+    ['tsu','Sous les cerisiers','Under the cherry blossoms',
+      'T-shirt blanc Jojo, sweat noir Full Métal et bonnet noir Uzumaki dans trois tenues streetwear.',
+      'White Jojo tee, black Full Métal hoodie and black Uzumaki beanie styled in three streetwear outfits.']
+  ].filter(([slug])=>Object.hasOwn(assets,'/journal-looks-'+slug+'.webp'));
+}
+
+async function journalSceneVisibility(env) {
+  const {results} = await env.DB.prepare('SELECT slug FROM hidden_journal_scenes').all();
+  return new Set(results.map(row=>row.slug));
+}
+
+async function adminJournalScenes(env) {
+  const hidden = await journalSceneVisibility(env);
+  const productsAvailable = (await products(env)).filter(product=>canViewProduct(product,false));
+  return journalSceneDefinitions().map(([slug,title])=>({
+    slug,title,image:'/journal-looks-'+slug+'.webp',visible:!hidden.has(slug),
+    available:slug!=='tsu' || journalSceneProducts.every(id=>productsAvailable.some(product=>product.id===id))
+  }));
+}
+
+async function saveJournalSceneVisibility(env, input) {
+  if (typeof input.visible!=='boolean' || !journalSceneDefinitions().some(([slug])=>slug===input.slug)) {
+    fail('Planche inconnue.',400);
+  }
+  const sql = input.visible ? 'DELETE FROM hidden_journal_scenes WHERE slug=?'
+    : 'INSERT INTO hidden_journal_scenes (slug) VALUES (?) ON CONFLICT(slug) DO NOTHING';
+  await env.DB.prepare(sql).bind(input.slug).run();
+  return {scenes:await adminJournalScenes(env)};
+}
+
+function journalOutfitsScene(products,en,hidden) {
+  const scenes = journalSceneDefinitions().filter(([slug])=>!hidden.has(slug) &&
+    (slug!=='tsu' || journalSceneProducts.every(id=>products.some(product=>product.id===id))));
+  if (!scenes.length) return '';
+
+  const figures = scenes.map(([slug,titleFr,titleEn,altFr,altEn])=>
+    '<figure class="journal-figure"><img src="/journal-looks-'+slug+'.webp" width="1200" height="800" alt="'+
+    htmlEscape(local(en,altFr,altEn))+'" loading="lazy" decoding="async"><figcaption>'+
+    htmlEscape(local(en,titleFr,titleEn))+'</figcaption></figure>').join('');
+  return '<div class="journal-carousel"><div class="journal-carousel-track" tabindex="0" role="region" aria-label="'+
+    local(en,'Planches de looks TSŪ','TSŪ lookbook illustrations')+'" aria-describedby="journal-carousel-hint">'+figures+'</div>'+
+    '<p id="journal-carousel-hint" aria-live="polite" hidden data-paused="'+
+    local(en,'Défilement en pause. Touche une planche ou appuie sur Espace pour reprendre.',
+      'Slideshow paused. Tap an illustration or press Space to resume.')+'">'+
+    local(en,'Touche une planche ou appuie sur Espace pour mettre le défilement en pause.',
+      'Tap an illustration or press Space to pause the slideshow.')+'</p></div>'+
+    '<script src="/journal-carousel.js" defer></script>';
+}
+
+function editorialLookbook(products,en,types=['tee','sweat','outer','acc']) {
+  const featured = types.flatMap(type=>{
+    const options = products.filter(item=>item.type===type && galleryImages(item).length);
+    const product = options.find(item=>item.featured) ?? options[0];
+    return product ? [product] : [];
+  }).slice(0,3);
+  if (!featured.length) return '';
+  return '<div class="journal-lookbook">'+featured.map(product=>{
+    const [titleFr,titleEn,tipFr,tipEn]=lookbookStyles[product.type];
+    const url=htmlEscape(languagePath(productPath(product),en));
+    return '<article class="journal-look"><a class="journal-look-photo" href="'+url+'">'+
+      shopPicture(product)+'</a><div class="journal-look-copy"><h3>'+local(en,titleFr,titleEn)+'</h3><p>'+
+      local(en,tipFr,tipEn)+'</p><a class="journal-look-link" href="'+url+'">'+htmlEscape(product.name)+'</a></div></article>';
+  }).join('')+'</div>';
+}
+
+function journalEditorial(en,editions,products,hiddenScenes) {
   const featured=journal.find(item=>item.selection);
   const style=journal.filter(item=>!item.selection&&!practicalJournal.has(item.slug));
   const guides=journal.filter(item=>practicalJournal.has(item.slug));
@@ -276,7 +364,7 @@ function journalEditorial(en,editions) {
     externalEditorialLink(local(en,'Annonce officielle de l’anime Kagurabachi','Official Kagurabachi anime announcement'),'https://anime.kagurabachi.jp/en/news/official-site-open/')+
     '</p><h3>'+local(en,'Calendriers à consulter','Calendars to follow')+'</h3>'+editorialSources(referenceCalendars,en)+'</section>'+
     '<section id="style-otaku"><h2>'+local(en,'Style otaku et cosplay casual','Otaku style and casual cosplay')+'</h2>'+
-    journalFigure(journalImages.wardrobe,en)+'<ul class="journal-grid">'+style.map(item=>journalCard(item,en)).join('')+'</ul></section>'+
+    journalOutfitsScene(products,en,hiddenScenes)+'<ul class="journal-grid">'+style.map(item=>journalCard(item,en)).join('')+'</ul></section>'+
     '<section id="guides-vetements"><h2>'+local(en,'Guides tailles et entretien','Sizing and care guides')+'</h2>'+
     '<ul class="journal-grid">'+guides.map(item=>journalCard(item,en)).join('')+'</ul></section>';
 }
@@ -289,7 +377,7 @@ function articleRelated(article,en) {
     '<li>'+navLink('/blog',en,'Parcourir le Journal manga et anime','Browse the manga and anime journal')+'</li></ul></aside>';
 }
 
-function articleEditorial(article,en) {
+function articleEditorial(article,en,products) {
   const intro = article.selection ? local(en,'Cinq choix éditoriaux, zéro spoiler. Chacun a une parution francophone ce mois-ci. Tu peux commencer au premier tome même si l’actualité concerne un volume plus avancé.',
     'Five editorial picks, zero spoilers. Each has a French-language release this month. Start with volume one even if the new release is a later volume.') : local(en,article.descFr,article.descEn);
   const body = article.selection ? mangaSelection.map(book=>
@@ -301,10 +389,13 @@ function articleEditorial(article,en) {
     '<p>'+local(en,'Les liens JustWatch ouvrent le guide de streaming du pays choisi. Vérifie la saison, la langue et les offres disponibles.','JustWatch links open the local streaming guide. Check the season, language and available offers.')+'</p>' :
     article.sections.map(([frTitle,enTitle,frBody,enBody])=>'<section><h2>'+htmlEscape(local(en,frTitle,enTitle))+'</h2><p>'+htmlEscape(local(en,frBody,enBody))+'</p></section>').join('')+
     '<h2>'+local(en,'Sources et repères','Sources and references')+'</h2>'+editorialSources(article.sources,en);
+  const styleTypes = article.slug.includes('t-shirt') ? ['tee']
+    : article.slug==='pull-manga-streetwear' ? ['sweat'] : ['tee','sweat','acc','outer'];
+  const picture = article.selection ? journalFigure(journalImages.watch,en,true) : editorialLookbook(products,en,styleTypes);
   return '<p class="article-meta">'+navLink('/blog',en,'Le journal TSŪ','The TSŪ journal')+' · <time datetime="2026-11-23">'+
     local(en,'23 novembre 2026','23 November 2026')+'</time> · '+local(en,'La rédaction TSŪ','TSŪ editorial team')+
     '</p><p class="editorial-lead">'+htmlEscape(intro)+'</p>'+
-    journalFigure(staticArticleImage(article),en,true)+body+articleRelated(article,en)+
+    picture+body+articleRelated(article,en)+
     '<p class="editorial-signature" lang="fr">Tu n’auras pas vu mon site pour rien.</p>';
 }
 

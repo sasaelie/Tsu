@@ -38,9 +38,9 @@ async function customerLimit(env, scope, value, limit, duration = 900) {
   const now = epoch();
   const id = await sha256(scope+'\n'+value);
   const attempt = await env.DB.prepare(`INSERT INTO customer_attempts VALUES (?,1,?)
-    ON CONFLICT(key) DO UPDATE SET count=CASE WHEN expires_at<=? THEN 1 ELSE count+1 END,
-    expires_at=CASE WHEN expires_at<=? THEN excluded.expires_at ELSE expires_at END
-    WHERE expires_at<=? OR count<? RETURNING count`).bind(id,now+duration,now,now,now,limit).first();
+    ON CONFLICT(key) DO UPDATE SET count=CASE WHEN customer_attempts.expires_at<=? THEN 1 ELSE customer_attempts.count+1 END,
+    expires_at=CASE WHEN customer_attempts.expires_at<=? THEN excluded.expires_at ELSE customer_attempts.expires_at END
+    WHERE customer_attempts.expires_at<=? OR customer_attempts.count<? RETURNING count`).bind(id,now+duration,now,now,now,limit).first();
   if (!attempt) fail('Trop de tentatives. Réessaie dans quelques minutes.',429);
   if (attempt.count === 1) await env.DB.prepare('DELETE FROM customer_attempts WHERE expires_at<=?').bind(now).run();
 }

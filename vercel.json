@@ -3,5 +3,6 @@
   "framework": null,
   "buildCommand": "node scripts/build-vercel.mjs",
   "outputDirectory": ".vercel-static",
+  "functions": { "api/index.mjs": { "includeFiles": "server/supabase-root.crt" } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

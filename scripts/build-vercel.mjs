@@ -42,3 +42,27 @@ if (process.env.TSU_DATABASE_URL) {
     await pool.end();
   }
 }
+
+// A read-only check for the staging key. A temporary Stripe outage must not
+// prevent deployment of the storefront or the account activation page.
+if (process.env.VERCEL_ENV === 'preview' && process.env.STRIPE_TEST_KEY) {
+  try {
+    const key = process.env.STRIPE_TEST_KEY;
+    if (!/^(sk|rk)_test_[a-zA-Z0-9]+$/.test(key)) throw new Error('format');
+    const response = await fetch('https://api.stripe.com/v1/checkout/sessions?limit=1', {
+      headers: { authorization: 'Bearer ' + key },
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) {
+      console.warn('TSŪ : lecture de Stripe Checkout refusée (HTTP %d).', response.status);
+    } else {
+      const result = await response.json();
+      if (result.object !== 'list' || !Array.isArray(result.data) ||
+          result.data.some(session => session.livemode !== false)) throw new Error('mode');
+      console.log('TSŪ : clé de test acceptée par Stripe ; lecture de Checkout Sessions vérifiée.');
+    }
+  } catch {
+    console.warn('TSŪ : vérification de Stripe en mode test indisponible.');
+  }
+}

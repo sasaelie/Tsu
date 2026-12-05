@@ -54,3 +54,33 @@ test('PostgreSQL sert la boutique, les comptes et les mises à jour atomiques',a
   assert.equal(await DB.prepare('SELECT customer_id FROM customer_sessions LIMIT 1').first(),null);
   assert.equal((await hit('/media/mockups/11111111-1111-1111-1111-111111111111.webp')).status,404);
 });
+
+test('activation réservée à l’adresse propriétaire avant le rattachement Supabase',async()=>{
+  const pending={...env,TSU_OWNER_UUID:''};
+  const page=origin+'/preview/login';
+  const unavailable=()=>assert.fail('Accès à la boutique avant le rattachement');
+  const get=path=>previewRequest(new Request(origin+path,{headers:{accept:'text/html'}}),pending,{},unavailable);
+  assert.match(await (await get('/preview/login')).text(),/Activer mon accès de test/);
+  assert.equal((await get('/')).headers.get('location'),'/preview/login');
+  assert.equal((await get('/admin')).status,503);
+  assert.equal((await get('/api/catalog')).status,503);
+
+  const submit=(email,password,originHeader,authFetch)=>previewRequest(new Request(page,{method:'POST',
+    headers:{origin:originHeader},body:new URLSearchParams({email,password})}),pending,{},unavailable,authFetch);
+  const password='mot-de-passe-de-test';
+  assert.equal((await submit(env.ADMIN_EMAIL,password,'https://elsewhere.test',unavailable)).status,403);
+  assert.equal((await submit('other@example.test',password,origin,unavailable)).status,401);
+  assert.equal((await submit(env.ADMIN_EMAIL,'court',origin,unavailable)).status,400);
+  const success=await submit(env.ADMIN_EMAIL,password,origin,(endpoint,options)=>{
+    const target=new URL(endpoint);
+    assert.equal(target.origin,env.SUPABASE_URL);
+    assert.equal(target.pathname,'/auth/v1/signup');
+    assert.equal(target.searchParams.get('redirect_to'),page);
+    assert.deepEqual(JSON.parse(options.body),{email:env.ADMIN_EMAIL,password});
+    return Response.json({id:'simulated'});
+  });
+  assert.equal(success.status,200);
+  assert.equal(success.headers.get('set-cookie'),null);
+  assert.match(await success.text(),/Vérifie ta boîte mail/);
+  assert.equal((await submit(env.ADMIN_EMAIL,password,origin,()=>new Response(null,{status:429}))).status,429);
+});

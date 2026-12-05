@@ -13,10 +13,12 @@ assert.match(env.STRIPE_TEST_KEY || '',/^(?:rk|sk)_test_/);
 const accountResponse=await fetch('https://api.stripe.com/v1/account',{
   headers:{authorization:'Bearer '+env.STRIPE_TEST_KEY},redirect:'error',signal:AbortSignal.timeout(10000)
 });
-if (accountResponse.ok) {
-  const account=await accountResponse.json();
-  if (/^acct_[A-Za-z0-9]+$/.test(account.id)) console.log('Compte du bac à sable Stripe utilisé par Vercel : '+account.id);
-} else console.log('Lecture du compte Stripe : HTTP '+accountResponse.status);
+assert.equal(accountResponse.status,200,'Identification du compte de test indisponible');
+const account=await accountResponse.json();
+assert.match(account.id,/^acct_[A-Za-z0-9]+$/);
+console.log('Compte du bac à sable Stripe utilisé par Vercel : '+account.id);
+assert.equal(account.id,'acct_1Udhj7AhCx4Oonhf','Le compte de test configuré ne correspond pas à TSŪ');
+const runId=run+'/'+account.id;
 const pool=new pg.Pool({connectionString:shopDatabaseUrl(env.TSU_DATABASE_URL),max:3,connectionTimeoutMillis:10000});
 const database=shopDatabase(pool);
 const request=(path,options)=>previewRequest(new Request(new URL(path,env.TSU_PUBLIC_ORIGIN),options),env,app,()=>database);
@@ -28,8 +30,8 @@ try {
     const client=await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[run+country]);
-      const prior=await client.query("SELECT id,session_id FROM tsu_preprod.shop_orders WHERE data::jsonb->>'qaRun'=$1 AND data::jsonb->>'country'=$2",[run,country]);
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[runId+country]);
+      const prior=await client.query("SELECT id,session_id FROM tsu_preprod.shop_orders WHERE data::jsonb->>'qaRun'=$1 AND data::jsonb->>'country'=$2",[runId,country]);
       if (prior.rowCount) {
         const {id,session_id}=prior.rows[0];
         assert.match(session_id,/^cs_test_[a-zA-Z0-9]+$/);
@@ -50,7 +52,7 @@ try {
         const {sessionId,url}=await response.json();
         assert.match(sessionId,/^cs_test_/);
         assert.equal(new URL(url).origin,'https://checkout.stripe.com');
-        const updated=await client.query("UPDATE tsu_preprod.shop_orders SET data=jsonb_set(data::jsonb,'{qaRun}',to_jsonb($1::text))::text WHERE session_id=$2 AND data::jsonb->>'mode'='test' RETURNING id",[run,sessionId]);
+        const updated=await client.query("UPDATE tsu_preprod.shop_orders SET data=jsonb_set(data::jsonb,'{qaRun}',to_jsonb($1::text))::text WHERE session_id=$2 AND data::jsonb->>'mode'='test' RETURNING id",[runId,sessionId]);
         assert.equal(updated.rowCount,1);
       }
       await client.query('COMMIT');

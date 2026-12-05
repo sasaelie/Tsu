@@ -25,11 +25,13 @@ function productData(input) {
   const image = text(input.image, 2048);
   if (!idPattern.test(id) || !name || !catalogTypes.includes(input.type) ||
       !Number.isInteger(price) || price < 50 || price > 999900) fail('Fiche produit invalide.');
-  if (image) {
-    let url;
-    try { url = new URL(image); } catch { fail('URL de photo invalide.'); }
-    if (url.protocol !== 'https:' || url.username || url.password) fail('Utilise une URL HTTPS pour la photo.');
+  if (image && !cleanMockup(image)) fail('Utilise un lien HTTPS ou une photo ajoutée depuis la fiche.');
+  const suppliedMockups = input.mockups;
+  if (suppliedMockups !== undefined && (!Array.isArray(suppliedMockups) ||
+      suppliedMockups.length > 10 || suppliedMockups.some(url=>!cleanMockup(url)))) {
+    fail('Ajoute jusqu’à 10 mockups, avec des liens HTTPS valides ou des photos importées.');
   }
+  const mockups = [...new Set((suppliedMockups ?? []).map(cleanMockup))];
   if (!Array.isArray(input.variants) || input.variants.length > 100) fail('Variantes invalides.');
   const variants = input.variants.map(variant => {
     const size = text(variant.size, 32);
@@ -48,7 +50,7 @@ function productData(input) {
   const audience = ['newsletter','early'].includes(input.audience) ? input.audience : 'public';
   const release = Date.parse(input.releaseAt);
   if (audience==='early' && !Number.isFinite(release)) fail('Renseigne la date de sortie publique.');
-  return { id, name, price, image, type:input.type, audience, releaseAt:audience==='early' ? new Date(release).toISOString() : '',
+  return { id, name, price, image, mockups, type:input.type, audience, releaseAt:audience==='early' ? new Date(release).toISOString() : '',
     fr:text(input.fr,1500), en:text(input.en,1500), material:text(input.material,250), care:text(input.care,500), sizing:text(input.sizing,500), safety:text(input.safety,1200),
     published: Boolean(input.published), featured:Boolean(input.featured), variants };
 }
@@ -111,6 +113,9 @@ async function handle(request, env, ctx) {
       : json({error:'Connecte-toi à ton compte TSŪ.'},401);
   }
   if (['/retractation','/en/withdraw','/admin/retractations'].includes(pathname)) return withdrawalRoute(request,env,pathname);
+  const mockup = mockupPathPattern.exec(pathname);
+  if (method === 'GET' && mockup) return serveMockup(request,env,mockup[1],owner);
+  if (method === 'POST' && pathname === '/api/admin/mockups') return uploadMockup(request,env);
   if (method === 'GET' && pathname === '/compte/') return Response.redirect(origin+'/compte'+query,302);
   if (method === 'GET' && pathname === '/admin/') return Response.redirect(origin+'/admin'+(deepLink ? '?tab='+deepLink : ''),302);
   if (method === 'GET' && (pathname === '/robots.txt' || pathname === '/sitemap.xml' || pathname === journalFeedPath(false) || pathname === journalFeedPath(true) || storefrontRoute(pathname))) {
@@ -119,7 +124,7 @@ async function handle(request, env, ctx) {
   if (method === 'GET' && ['/espace-client','/en/account'].includes(pathname)) {
     const en=pathname==='/en/account';
     const ownerLink=owner && email && matchesOwner(await ownerRecord(env),owner,email)
-      ? '<p class="owner-access"><a href="/admin?tab=journal">'+local(en,'Ouvrir mon espace administrateur','Open my owner dashboard')+'</a></p>' : '';
+      ? '<p class="owner-access"><a href="/admin">'+local(en,'Ouvrir mon espace administrateur','Open my owner dashboard')+'</a></p>' : '';
     const html=new TextDecoder().decode(Uint8Array.from(atob(assets[pathname][1]),char=>char.charCodeAt(0)));
     return new Response(html.replace('<!-- OWNER_ACCESS -->',ownerLink),{headers:{
       'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'
@@ -139,9 +144,10 @@ async function handle(request, env, ctx) {
       .map(product=>({ ...product, variants:product.variants.map(({syncId,catalogId,...variant})=>variant) }));
     return json({ items, settings, stripe:await stripeEnabled(env) });
   }
-  if (method === 'POST' && pathname === '/api/checkout/result' && (owner || salesEnabled(env))) return checkoutResult(request,env);
-  if (method === 'POST' && pathname === '/api/checkout' && (owner || salesEnabled(env))) return checkout(request,env,origin);
-  if (method === 'POST' && pathname === '/api/delivery/estimate' && (owner || salesEnabled(env))) return deliveryQuote(request,env);
+  const allowCheckout = Boolean(owner) || salesEnabled(env) || (env.TSU_PREVIEW_GUEST_CHECKOUT === true && env.TSU_CHECKOUT_MODE === 'test');
+  if (method === 'POST' && pathname === '/api/checkout/result' && allowCheckout) return checkoutResult(request,env);
+  if (method === 'POST' && pathname === '/api/checkout' && allowCheckout) return checkout(request,env,origin);
+  if (method === 'POST' && pathname === '/api/delivery/estimate' && allowCheckout) return deliveryQuote(request,env);
   if (method === 'GET' && pathname === '/api/admin/customers') {
     const {count} = await env.DB.prepare('SELECT COUNT(*) AS count FROM customers WHERE verified_at IS NOT NULL AND newsletter_at IS NOT NULL').bind().first();
     return json({tickets:await customerTickets(env),count,emailReady:customerEmailReady(env)});
@@ -150,6 +156,10 @@ async function handle(request, env, ctx) {
   if (method === 'POST' && pathname === '/api/admin/newsletter/send') return sendDesignAnnouncement(request,env);
   if (method === 'POST' && pathname === '/api/admin/tickets/reply') return replyToTicket(env,await body(request));
   if (method === 'POST' && pathname === '/api/admin/tickets/status') return setTicketStatus(request,env);
+  if (method === 'GET' && pathname === '/api/admin/journal/carousel') return json({scenes:await adminJournalScenes(env)});
+  if (method === 'POST' && pathname === '/api/admin/journal/carousel') {
+    return json(await saveJournalSceneVisibility(env,await body(request,1024)));
+  }
   if (method === 'GET' && pathname === '/api/admin/journal/watch') return json(await journalWatch(env));
   if (method === 'POST' && pathname === '/api/admin/journal/watch/import') return json(await importJournalWatch(env,(await body(request,1024)).week));
   if (method === 'GET' && pathname === '/api/admin/journal/articles') return json({articles:await journalArticles(env)});
@@ -175,7 +185,14 @@ async function handle(request, env, ctx) {
       printful:Boolean(connection || env.PRINTFUL_TOKEN), printfulStore:connection?.store_name, orders:await readData(env.DB,'SELECT created_at, data FROM shop_orders ORDER BY created_at DESC LIMIT 100') });
   }
   if (method === 'POST' && pathname === '/api/admin/products') {
-    const product = productData(await body(request));
+    const input = await body(request,70_000);
+    const product = productData(input);
+    const previous = await env.DB.prepare('SELECT data FROM products WHERE id=?').bind(product.id).first();
+    if (previous) {
+      const saved = JSON.parse(previous.data);
+      if (input.mockups === undefined) product.mockups = saved.mockups ?? [];
+      if (saved.printfulMockups) product.printfulMockups = saved.printfulMockups;
+    }
     if (product.published) await validatePrintfulVariants(env,product);
     await env.DB.prepare('INSERT INTO products (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
       .bind(product.id,JSON.stringify(product)).run();
@@ -185,11 +202,19 @@ async function handle(request, env, ctx) {
   if (method==='POST' && pathname==='/api/admin/analytics') return json(await saveAnalyticsSettings(env,await body(request,12000)));
   if (method === 'POST' && pathname === '/api/admin/settings') {
     const input = await body(request);
-    const countries = ['BE','FR'].filter(country=>Array.isArray(input.countries) && input.countries.includes(country));
+    const current = await storefront(env);
+    const countries = input.countries===undefined ? current.countries
+      : ['BE','FR'].filter(country=>Array.isArray(input.countries) && input.countries.includes(country));
     if (!countries.length) fail('Choisis au moins un pays de livraison.');
-    const data = {countries,tagFr:text(input.tagFr,120),tagEn:text(input.tagEn,120),pitchFr:text(input.pitchFr,300),pitchEn:text(input.pitchEn,300)};
-    await env.DB.prepare('INSERT INTO storefront (id,data) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(JSON.stringify(data)).run();
-    return json(data);
+    const fields = ['tagFr','tagEn','pitchFr','pitchEn'];
+    const patch = {countries};
+    if (input.countries===undefined) delete patch.countries;
+    for (const field of fields) {
+      if (input[field]!==undefined) patch[field] = text(input[field],field.startsWith('tag')?120:300);
+    }
+    const data = {...current,...patch};
+    await env.DB.prepare('INSERT INTO storefront (id,data) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET data=json_patch(storefront.data,?)').bind(JSON.stringify(data),JSON.stringify(patch)).run();
+    return json(await storefront(env));
   }
   if (method === 'POST' && pathname === '/api/admin/orders/sync') return syncOrder(env,(await body(request)).id);
   return json({ error:'Page introuvable.' },404);

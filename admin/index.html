@@ -1,124 +1,56 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration TSŪ</title><link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/orders.js"></script><script defer src="/admin/index.js"></script></head>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration TSŪ</title><link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/orders.js"></script><script defer src="/admin/index.js"></script><script defer src="/admin/navigation.js"></script></head>
 <body><header><a href="/">TSŪ <span>Boutique</span></a><a href="/compte"><span>Mon compte</span></a></header>
 <main><h1>Gérer TSŪ</h1><p id="identity"></p><p id="notice" role="status" aria-live="polite"></p>
-<nav aria-label="Administration"><button data-tab="products">Produits</button><button data-tab="settings">Boutique</button><button data-tab="profile">Coordonnées et livraison</button><button data-tab="printful">Printful</button><button data-tab="orders">Commandes et tests</button><button data-tab="customers">Clients et newsletter</button><button data-tab="journal">Journal</button></nav>
-<section id="products"><div class="heading"><h2>Produits</h2><button type="button" id="new">Nouveau produit</button></div><p id="catalog-schedule-status" role="status" hidden></p><p id="catalog-sync-status" role="status" hidden></p><button type="button" id="sync-catalog" hidden>Actualiser depuis Printful</button><div id="product-list"></div>
+<nav aria-label="Administration">
+  <button type="button" data-tab="overview">À traiter</button>
+  <button data-tab="products">Catalogue</button><button data-tab="orders">Ventes</button>
+  <button data-tab="customers">Clients</button><button data-tab="journal">Journal</button>
+  <button data-tab="settings">Réglages</button>
+</nav>
+<section id="overview"><h2>À traiter</h2><p id="overview-status" role="status">Chargement des tâches…</p><div id="overview-list"></div></section>
+<section id="products" hidden><div class="heading"><h2>Catalogue</h2></div><p id="catalog-schedule-status" role="status" hidden></p><p id="catalog-sync-status" role="status" hidden></p><label class="filter">Afficher <select id="product-filter"><option value="draft">À valider</option><option value="published">Publiés</option><option value="all">Tous les produits</option></select></label><div id="product-list"></div><details class="admin-fold"><summary>Plus d’actions</summary>
+<button type="button" id="sync-catalog" hidden>Actualiser depuis Printful</button> <button type="button" id="new">Nouveau produit</button>
+</details>
+
 <form id="product-form" hidden><h3>Fiche produit</h3><input name="id" type="hidden"><div class="fields">
-<label>Nom <input name="name" required maxlength="100"></label><label>Catégorie <select name="type" required><option value="">Choisir la catégorie</option><option value="tee">T-shirt</option><option value="sweat">Pull ou sweat</option><option value="acc">Accessoire</option></select></label>
-<label>Prix en euros <input name="price" type="number" min="0.50" max="9999" step="0.01" required></label><label>URL HTTPS de la photo <input name="image" type="url" maxlength="2048"></label>
+<label>Nom <input name="name" required maxlength="100"></label><label>Catégorie <select name="type" required><option value="">Choisir la catégorie</option><option value="tee">T-shirt</option><option value="sweat">Pull ou sweat</option><option value="outer">Veste ou gilet</option><option value="acc">Accessoire</option></select></label>
+<label>Prix en euros <input name="price" type="number" min="0.50" max="9999" step="0.01" required></label><label>Photo principale <input name="image" type="text" maxlength="2048"></label>
 <label>Description française <textarea name="fr" maxlength="1500"></textarea></label><label>Description anglaise <textarea name="en" maxlength="1500"></textarea></label>
-<label>Matière et composition <input name="material" maxlength="250"></label>
+<label>Matière et composition <input placeholder="Prérempli si Printful fournit une composition exploitable" name="material" maxlength="250"></label>
 <label>Guide des tailles <textarea name="sizing" maxlength="500"></textarea></label>
 <label>Conseils d’entretien <textarea name="care" maxlength="500"></textarea></label>
-<label>Fabricant, coordonnées et sécurité <textarea name="safety" maxlength="1200"></textarea></label></div>
+<label>Fabricant, coordonnées et sécurité <textarea placeholder="À confirmer pour le modèle exact, à partir de la fiche de conformité" name="safety" maxlength="1200"></textarea></label></div>
+<details class="admin-fold"><summary>Photos et mockups</summary>
+<p>Ajoute jusqu’à 10 images depuis ton appareil ou colle leurs liens HTTPS, un par ligne. L’image principale s’affiche en premier. Enregistre la fiche pour appliquer les changements.</p>
+<label>Ajouter des images <input id="mockup-files" type="file" accept="image/*" multiple></label>
+<p id="mockup-status" role="status"></p>
+<label>Galerie personnalisée <textarea name="mockups" rows="3" maxlength="20500"></textarea></label>
+<div id="mockup-preview"></div></details>
 <fieldset><legend>Visibilité du design</legend>
 <label>Public <select name="audience"><option value="public">Tout le monde</option><option value="early">Avant-première abonnés, puis public</option><option value="newsletter">Abonnés à la newsletter uniquement</option></select></label>
 <label id="release-field" hidden>Sortie publique, heure de Bruxelles <input type="datetime-local" name="releaseAt"></label>
 </fieldset>
-<fieldset><legend>Variantes Printful</legend><div id="variants"></div><button type="button" id="add-variant">Ajouter une variante</button></fieldset>
+<details class="admin-fold"><summary>Variantes Printful</summary><div id="variants"></div><button type="button" id="add-variant">Ajouter une variante</button></details>
 <div class="checks"><label><input type="checkbox" name="published"> Publier dans la boutique</label><label><input type="checkbox" name="featured"> Mettre en avant</label></div>
 <button type="submit">Enregistrer le produit</button></form></section>
-<section id="settings" hidden><h2>Boutique</h2><form id="settings-form">
-<div class="fields"><label>Titre français <input name="tagFr" maxlength="120"></label><label>Titre anglais <input name="tagEn" maxlength="120"></label>
-<label>Texte français <textarea name="pitchFr" maxlength="300"></textarea></label><label>Texte anglais <textarea name="pitchEn" maxlength="300"></textarea></label></div>
-<fieldset><legend>Pays de livraison</legend><div class="checks"><label><input type="checkbox" name="be"> Belgique</label><label><input type="checkbox" name="fr"> France</label></div></fieldset>
-<button>Enregistrer la boutique</button></form>
-<h3>Google Analytics et Search Console</h3>
-<form id="analytics-form">
-<h4>Tester Google Analytics</h4>
-<p id="ga-setup-state" role="status"></p>
-<p><a href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer">1. Ouvrir Google Analytics</a></p>
-<label>2. Colle l’ID de test ou le code Google Analytics complet
-<textarea name="testId" maxlength="3500" rows="2" placeholder="G-…"></textarea></label>
-<button type="submit" disabled>3. Enregistrer et activer le test</button>
-<p id="analytics-status" role="status" aria-live="polite"></p>
-<p id="ga-setup-test" hidden><a href="/?analytics_test=1" target="_blank" rel="noopener">Lancer le test GA4</a></p>
-<details>
-<summary>Préparer l’ouverture publique</summary>
-<label>ID ou code de la propriété GA4 de production <textarea name="productionId" maxlength="3500" rows="2" placeholder="G-…"></textarea></label>
-<label>Balise ou jeton HTML Search Console <textarea name="searchConsole" maxlength="500" rows="2" autocomplete="off"></textarea></label>
-<p>Dans Search Console, choisis « Préfixe de l’URL », puis « Balise HTML ». Tu pourras lancer la vérification Google à l’ouverture du site.</p>
-<p><a href="https://search.google.com/search-console/" target="_blank" rel="noopener noreferrer">Ouvrir Search Console</a> · <a href="/sitemap.xml">Ouvrir le sitemap</a></p>
-</details>
-</form></section>
-<section id="profile" hidden>
-<h2>Coordonnées et livraison</h2>
-<p>Les coordonnées enregistrées ici alimentent le footer, la page Contact et les mentions légales.</p>
-<form id="profile-form">
-<fieldset><legend>Identité du vendeur</legend><div class="fields">
-<label>Raison sociale <input name="businessName" maxlength="150"></label>
-<label>Numéro d’entreprise (BCE) <input name="businessNumber" maxlength="60"></label>
-<label>Numéro de TVA, si applicable <input name="vatNumber" maxlength="60"></label>
-<label>E-mail de contact public <input name="publicEmail" type="email" maxlength="254"></label>
-<label>Téléphone professionnel <input name="phone" type="tel" maxlength="40"></label>
-<label>Adresse professionnelle <textarea name="businessAddress" maxlength="350"></textarea></label>
-<label>Adresse de retour <textarea name="returnAddress" maxlength="350"></textarea></label>
-<label>Règlement des litiges, si applicable <textarea name="disputeInfo" maxlength="1600"></textarea></label>
-</div></fieldset>
-<fieldset><legend>Livraison standard</legend>
-<p id="trial-shipping-note" hidden>Les tarifs préremplis sont provisoires et servent aux commandes de test.</p>
-<p>Le panier demande à Printful une estimation selon les articles et le code postal. Les délais saisis ici servent de référence si cette estimation est indisponible. Saisis 0 si tu offres les frais.</p>
-<div class="fields">
-<div><h3>Belgique</h3><label>Frais en euros <input name="BEFee" type="number" min="0" max="1000" step=".01"></label><label>Délai minimum en jours ouvrables <input name="BEMin" type="number" min="1" max="60"></label><label>Délai maximum en jours ouvrables <input name="BEMax" type="number" min="1" max="60"></label></div>
-<div><h3>France</h3><label>Frais en euros <input name="FRFee" type="number" min="0" max="1000" step=".01"></label><label>Délai minimum en jours ouvrables <input name="FRMin" type="number" min="1" max="60"></label><label>Délai maximum en jours ouvrables <input name="FRMax" type="number" min="1" max="60"></label></div>
-</div></fieldset>
-<fieldset><legend>Textes à préparer pour le lancement</legend><div class="fields">
-<label>Conditions de vente (FR) <textarea name="termsFr" maxlength="9000"></textarea></label>
-<label>Conditions de vente (EN) <textarea name="termsEn" maxlength="9000"></textarea></label>
-<label>Politique de confidentialité (FR) <textarea name="privacyFr" maxlength="9000"></textarea></label>
-<label>Politique de confidentialité (EN) <textarea name="privacyEn" maxlength="9000"></textarea></label>
-</div></fieldset>
-<button type="submit">Enregistrer les coordonnées et la livraison</button>
-<p><a href="/mentions-legales">Voir les mentions légales</a> · <a href="/livraison-retours">Voir la page Livraison et retours</a></p>
-</form>
-</section>
-<section id="printful" hidden>
-<h2>Printful</h2>
-<p id="printful-status" role="status"></p>
-<div id="printful-next" hidden>
-<p>Dans la fiche d’un produit, associe chaque taille et couleur à sa variante Printful.</p>
-<button type="button" id="open-products">Gérer les produits</button>
-</div>
-<details id="printful-credentials" hidden>
-<summary id="printful-credentials-label">Configurer la connexion</summary>
-<form id="printful-form">
-<p>Dans le <a href="https://developers.printful.com/tokens/add-new-token" target="_blank" rel="noopener noreferrer">portail Printful</a>, crée un jeton privé pour une seule boutique. Autorise la lecture des produits synchronisés et la gestion des commandes.</p>
-<label>Jeton privé Printful <input name="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" required></label>
-<button type="submit">Tester et connecter</button>
-</form>
-</details>
-</section>
+
 <section id="orders" hidden>
-<h2>Commandes et tests</h2>
+<h2>Ventes</h2>
 <p><a href="/admin/retractations">Consulter les rétractations</a></p>
-<p id="connections"></p>
-<form id="fulfillment-form">
-<h3>Fabrication Printful</h3>
-<label><input type="checkbox" id="auto-fulfillment"> Envoyer automatiquement les nouvelles commandes réelles payées</label>
-<p>L’activation autorise Printful à facturer et à fabriquer les nouveaux achats après confirmation du paiement. Les commandes de test restent en brouillon. La désactivation suspend les prochains envois automatiques.</p>
-<button type="submit">Enregistrer le choix de fabrication</button>
-<p id="fulfillment-status" role="status"></p>
-</form>
-<details id="stripe-settings">
-<summary id="stripe-settings-label">Connecter Stripe en mode test</summary>
-<form id="stripe-form">
-<ol>
-<li>Dans le sélecteur de compte Stripe, choisis <strong>Basculer vers un environnement de test</strong>, puis <strong>Environnement de test Tsu</strong>. Vérifie que le bandeau de test est affiché.</li>
-<li>Dans cet environnement, ouvre <strong>Clés API</strong>, puis <strong>Créer une clé restreinte</strong>. Autorise <strong>Écriture</strong> pour <strong>Checkout Sessions</strong>.</li>
-<li>Copie la nouvelle clé <code>rk_test_</code> et colle-la ici.</li>
-</ol>
-<p><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener noreferrer">Ouvrir Stripe et choisir l’environnement Tsu</a></p>
-<label>Clé Stripe restreinte de test <input name="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="510" aria-describedby="stripe-result" required></label>
-<button type="submit">Vérifier et connecter Stripe</button>
-<p id="stripe-result" role="status" aria-live="polite"></p>
-</form>
+
+<label class="filter">Afficher <select id="order-filter"><option value="all">Toutes les commandes</option><option value="attention">À traiter</option><option value="live">Commandes réelles</option><option value="test">Commandes de test</option></select></label><div id="order-list"></div><details class="admin-fold"><summary>Plus d’actions</summary>
+<button type="button" id="refresh-orders">Actualiser les commandes</button>
 </details>
-<p id="stripe-readiness" role="status"></p>
-<div class="heading"><button id="refresh-orders">Actualiser les commandes</button><a href="/#collection">Ouvrir le catalogue</a></div><div id="order-list"></div>
+
 </section>
 <section id="customers" hidden>
-<h2>Clients et newsletter</h2>
-<div class="heading"><button type="button" id="refresh-customers">Actualiser</button><a href="/api/admin/newsletter.csv">Exporter les abonnés confirmés (CSV)</a></div>
+<h2>Clients</h2>
+<h3>Tickets clients</h3><div id="support-list"></div>
+<details class="admin-fold"><summary>Plus d’actions</summary>
+<button type="button" id="refresh-customers">Actualiser les tickets</button>
+</details>
+<details class="admin-fold"><summary>Newsletter</summary>
+<div class="heading"><a href="/api/admin/newsletter.csv">Exporter les abonnés confirmés (CSV)</a></div>
 <p id="newsletter-summary" role="status"></p>
 <form id="announcement-form" hidden>
 <h3>Annoncer un design aux abonnés</h3>
@@ -126,54 +58,16 @@
 <button type="submit">Envoyer l’annonce</button>
 <p id="announcement-status" role="status"></p>
 </form>
-<h3>Tickets clients</h3><div id="support-list"></div>
+</details>
 </section>
 <section id="journal" hidden>
-<h2>Journal</h2>
-<div class="heading"><button id="journal-new" type="button">Nouvelle édition</button><button id="journal-refresh" type="button">Actualiser</button><a href="/blog">Voir le journal</a></div>
-<h3>Veille automatique Supabase</h3>
-<p id="watch-status" role="status"></p><div id="watch-drafts"></div>
-<h3>Atelier IA</h3>
-<button type="button" id="ai-chat-open" disabled>Ouvrir la conversation IA</button>
-<p>Pose une question dans la conversation ou prépare un brouillon avec le formulaire.</p>
-<dialog id="ai-chat" aria-labelledby="ai-chat-title">
-  <div class="heading"><h3 id="ai-chat-title">Conversation IA</h3><form method="dialog"><button type="submit">Fermer</button></form></div>
-  <p>Pour vérifier une actualité, colle des extraits datés avec leur lien. La recherche web se fait en dehors de cet atelier.</p>
-  <div id="ai-chat-content" role="log" aria-label="Messages de la conversation" aria-live="off" tabindex="0"></div>
-  <form id="ai-chat-form">
-    <label>Ton message <textarea name="message" maxlength="4000" required placeholder="Quelles sources vérifier pour les prochaines sorties Naruto ?"></textarea></label>
-    <button type="submit">Envoyer</button>
-    <p id="ai-chat-status" role="status" aria-live="polite"></p>
-  </form>
-</dialog>
-<form id="ai-config">
-<label>Fournisseur <select name="provider" required></select></label>
-<label>Clé API <input name="key" type="password" maxlength="300" autocomplete="off"></label>
-<label>Modèle <select name="model" required></select></label>
-<button type="submit" disabled>Vérifier et connecter</button>
-<p id="ai-status" role="status" aria-live="polite"></p>
-<p><a id="ai-key-link" href="https://platform.agnes-ai.com/settings/apiKeys" target="_blank" rel="noopener noreferrer" hidden>Créer une clé API Agnes</a></p>
-</form>
-<form id="ai-request">
-<label>Action <select name="action">
-<option value="write">Rédiger un article</option><option value="edit">Réviser un texte</option>
-<option value="seo">Optimiser le titre et le référencement</option><option value="competition">Analyser la concurrence</option>
-<option value="design">Proposer des idées de design</option></select></label>
-<p id="ai-action-help"></p>
-<div id="ai-draft-context" hidden>
-  <p id="ai-draft-target"></p>
-  <label><span id="ai-existing-label">Texte à travailler</span><textarea name="existingText" maxlength="5000"></textarea></label>
-</div>
-<label><span id="ai-brief-label">Sujet de l’article</span><textarea name="brief" maxlength="4000"></textarea></label>
-<div id="ai-source-fields">
-  <label><span id="ai-source-label">Extraits de sources publiques</span><textarea name="sources" maxlength="11000" aria-describedby="ai-source-help"></textarea></label>
-  <p id="ai-source-help"></p>
-</div>
-<button id="ai-request-submit" type="submit" disabled>Rédiger en français</button>
-<p id="ai-request-status" role="status" aria-live="polite"></p>
-<button type="button" id="ai-apply" hidden>Appliquer à mon brouillon</button>
-<div id="ai-result" class="editorial-output" hidden></div>
-</form>
+<div class="heading"><h2>Journal</h2><a href="/blog">Voir le Journal</a></div>
+<nav class="journal-nav" aria-label="Rubriques du Journal">
+  <button type="button" data-journal="articles">Articles</button>
+  <button type="button" data-journal="watch">Veille</button>
+  <button type="button" data-journal="carousel">Carrousel</button>
+</nav>
+<div data-journal-panel="articles">
 <h3>Articles du Journal</h3>
 <button id="article-new" type="button">Nouvel article</button>
 <div id="journal-articles"></div>
@@ -194,7 +88,49 @@
 </details>
 <button type="submit" value="draft">Enregistrer le brouillon</button>
 <button type="submit" value="publish">Publier cet article</button>
+<button type="button" id="article-ai">Réviser le brouillon avec l’IA</button>
 </form>
+<details class="admin-fold" id="journal-ai"><summary>Atelier IA</summary>
+<p id="journal-ai-connect" hidden><a href="/admin?tab=settings&amp;panel=ai-settings">Connecter l’IA dans Réglages</a></p>
+
+<button type="button" id="ai-chat-open" disabled>Ouvrir la conversation IA</button>
+<p>Pose une question dans la conversation ou prépare un brouillon avec le formulaire.</p>
+<dialog id="ai-chat" aria-labelledby="ai-chat-title">
+  <div class="heading"><h3 id="ai-chat-title">Conversation IA</h3><form method="dialog"><button type="submit">Fermer</button></form></div>
+  <p>Pour vérifier une actualité, colle des extraits datés avec leur lien. La recherche web se fait en dehors de cet atelier.</p>
+  <div id="ai-chat-content" role="log" aria-label="Messages de la conversation" aria-live="off" tabindex="0"></div>
+  <form id="ai-chat-form">
+    <label>Ton message <textarea name="message" maxlength="4000" required placeholder="Quelles sources vérifier pour les prochaines sorties Naruto ?"></textarea></label>
+    <button type="submit">Envoyer</button>
+    <p id="ai-chat-status" role="status" aria-live="polite"></p>
+  </form>
+</dialog>
+
+<form id="ai-request">
+<label>Action <select name="action">
+<option value="write">Rédiger un article</option><option value="edit">Réviser un texte</option>
+<option value="seo">Optimiser le titre et le référencement</option><option value="competition">Analyser la concurrence</option>
+<option value="design">Proposer des idées de design</option></select></label>
+<p id="ai-action-help"></p>
+<div id="ai-draft-context" hidden>
+  <p id="ai-draft-target"></p>
+  <label><span id="ai-existing-label">Texte à travailler</span><textarea name="existingText" maxlength="5000"></textarea></label>
+</div>
+<label><span id="ai-brief-label">Sujet de l’article</span><textarea name="brief" maxlength="4000"></textarea></label>
+<div id="ai-source-fields">
+  <label><span id="ai-source-label">Extraits de sources publiques</span><textarea name="sources" maxlength="11000" aria-describedby="ai-source-help"></textarea></label>
+  <p id="ai-source-help"></p>
+</div>
+<button id="ai-request-submit" type="submit" disabled>Rédiger en français</button>
+<p id="ai-request-status" role="status" aria-live="polite"></p>
+<button type="button" id="ai-apply" hidden>Appliquer à mon brouillon</button>
+<div id="ai-result" class="editorial-output" hidden></div>
+</form>
+</details>
+</div>
+<div data-journal-panel="watch" hidden>
+<h3>Veille automatique</h3>
+<p id="watch-status" role="status"></p><div id="watch-drafts"></div><button id="journal-new" type="button">Nouvelle édition</button>
 <h3>Éditions créées manuellement</h3>
 <div id="journal-editions"></div>
 <form id="journal-form" hidden>
@@ -206,6 +142,122 @@
 <button id="journal-add-item" type="button">Ajouter une sortie</button>
 <button type="submit" value="draft">Enregistrer le brouillon</button>
 <button type="submit" value="publish">Publier l’édition</button>
+</form></div>
+<div data-journal-panel="carousel" hidden>
+  <h3>Planches du carrousel</h3>
+  <p id="carousel-status" role="status"></p>
+  <div id="carousel-list"></div>
+</div>
+<details class="admin-fold"><summary>Plus d’actions</summary>
+<button id="journal-refresh" type="button">Actualiser le Journal</button>
+</details>
+</section>
+<section id="settings" hidden>
+<h2>Réglages</h2>
+<p id="settings-connections"></p>
+<details class="admin-fold" id="profile"><summary>Livraison et identité du vendeur</summary>
+<form id="countries-form"><fieldset><legend>Pays de livraison</legend><div class="checks"><label><input type="checkbox" name="be"> Belgique</label><label><input type="checkbox" name="fr"> France</label></div></fieldset><button type="submit">Enregistrer les pays</button></form><p>Les coordonnées enregistrées ici alimentent le footer, la page Contact et les mentions légales.</p>
+<form id="profile-form">
+<fieldset><legend>Identité du vendeur</legend><p>À renseigner une seule fois : identité, BCE, TVA le cas échéant, adresse et coordonnées. Utilise l’adresse de retour convenue pour TSŪ.</p><div class="fields">
+<label>Raison sociale <input name="businessName" maxlength="150"></label>
+<label>Numéro d’entreprise (BCE) <input name="businessNumber" maxlength="60"></label>
+<label>Numéro de TVA, si applicable <input name="vatNumber" maxlength="60"></label>
+<label>E-mail de contact public <input name="publicEmail" type="email" maxlength="254"></label>
+<label>Téléphone professionnel <input name="phone" type="tel" maxlength="40"></label>
+<label>Adresse professionnelle <textarea name="businessAddress" maxlength="350"></textarea></label>
+<label>Adresse de retour <textarea name="returnAddress" maxlength="350"></textarea></label>
+<label>Règlement des litiges, si applicable <textarea name="disputeInfo" maxlength="1600"></textarea></label>
+</div></fieldset>
+<fieldset><legend>Livraison standard</legend>
+<p id="trial-shipping-note" hidden>Les tarifs préremplis sont provisoires et servent aux commandes de test.</p>
+<p>Le panier demande à Printful une estimation selon les articles et le code postal. Les délais saisis ici servent de référence si cette estimation est indisponible. Saisis 0 si tu offres les frais.</p>
+<div class="fields">
+<div><h3>Belgique</h3><label>Frais en euros <input name="BEFee" type="number" min="0" max="1000" step=".01"></label><label>Délai minimum en jours ouvrables <input name="BEMin" type="number" min="1" max="60"></label><label>Délai maximum en jours ouvrables <input name="BEMax" type="number" min="1" max="60"></label></div>
+<div><h3>France</h3><label>Frais en euros <input name="FRFee" type="number" min="0" max="1000" step=".01"></label><label>Délai minimum en jours ouvrables <input name="FRMin" type="number" min="1" max="60"></label><label>Délai maximum en jours ouvrables <input name="FRMax" type="number" min="1" max="60"></label></div>
+</div><label><input type="checkbox" name="shippingConfirmed"> Confirmer ces frais et délais pour les commandes réelles</label></fieldset>
+<fieldset><legend>Textes proposés pour le lancement</legend><p>Les textes FR et EN sont préremplis et modifiables. Vérifie les modalités de retour et les données légales avant l’ouverture.</p><div class="fields">
+<label>Conditions de vente (FR) <textarea name="termsFr" maxlength="9000"></textarea></label>
+<label>Conditions de vente (EN) <textarea name="termsEn" maxlength="9000"></textarea></label>
+<label>Politique de confidentialité (FR) <textarea name="privacyFr" maxlength="9000"></textarea></label>
+<label>Politique de confidentialité (EN) <textarea name="privacyEn" maxlength="9000"></textarea></label>
+</div></fieldset>
+<button type="submit">Enregistrer les coordonnées et la livraison</button>
+<p><a href="/mentions-legales">Voir les mentions légales</a> · <a href="/livraison-retours">Voir la page Livraison et retours</a></p>
 </form>
+
+</details>
+<details class="admin-fold"><summary>Accueil de la boutique</summary>
+<form id="settings-form">
+<div class="fields"><label>Titre français <input name="tagFr" maxlength="120"></label><label>Titre anglais <input name="tagEn" maxlength="120"></label>
+<label>Texte français <textarea name="pitchFr" maxlength="300"></textarea></label><label>Texte anglais <textarea name="pitchEn" maxlength="300"></textarea></label></div>
+
+<button>Enregistrer la boutique</button></form>
+
+</details>
+<details class="admin-fold" id="printful"><summary>Printful</summary>
+<p id="printful-status" role="status"></p>
+
+<details id="printful-credentials" hidden>
+<summary id="printful-credentials-label">Configurer la connexion</summary>
+<form id="printful-form">
+<p>Dans le <a href="https://developers.printful.com/tokens/add-new-token" target="_blank" rel="noopener noreferrer">portail Printful</a>, crée un jeton privé pour une seule boutique. Autorise la lecture des produits synchronisés et la gestion des commandes.</p>
+<label>Jeton privé Printful <input name="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" required></label>
+<button type="submit">Tester et connecter</button>
+</form>
+</details>
+<form id="fulfillment-form">
+<h3>Fabrication Printful</h3>
+<label><input type="checkbox" id="auto-fulfillment"> Envoyer automatiquement les nouvelles commandes réelles payées</label>
+<p>L’activation autorise Printful à facturer et à fabriquer les nouveaux achats après confirmation du paiement. Les commandes de test restent en brouillon. La désactivation suspend les prochains envois automatiques.</p>
+<button type="submit">Enregistrer le choix de fabrication</button>
+<p id="fulfillment-status" role="status"></p>
+</form>
+</details>
+<details class="admin-fold" id="stripe"><summary>Stripe</summary>
+<p id="stripe-readiness" role="status"></p><details id="stripe-settings">
+<summary id="stripe-settings-label">Connecter Stripe en mode test</summary>
+<form id="stripe-form">
+<ol>
+<li>Dans le sélecteur de compte Stripe, choisis <strong>Basculer vers un environnement de test</strong>, puis <strong>Environnement de test Tsu</strong>. Vérifie que le bandeau de test est affiché.</li>
+<li>Dans cet environnement, ouvre <strong>Clés API</strong>, puis <strong>Créer une clé restreinte</strong>. Autorise <strong>Écriture</strong> pour <strong>Checkout Sessions</strong>.</li>
+<li>Copie la nouvelle clé <code>rk_test_</code> et colle-la ici.</li>
+</ol>
+<p><a href="https://dashboard.stripe.com/" target="_blank" rel="noopener noreferrer">Ouvrir Stripe et choisir l’environnement Tsu</a></p>
+<label>Clé Stripe restreinte de test <input name="key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="510" aria-describedby="stripe-result" required></label>
+<button type="submit">Vérifier et connecter Stripe</button>
+<p id="stripe-result" role="status" aria-live="polite"></p>
+</form>
+</details>
+</details>
+<details class="admin-fold" id="ai-settings"><summary>Agnès et autres fournisseurs IA</summary>
+<form id="ai-config">
+<label>Fournisseur <select name="provider" required></select></label>
+<label>Clé API <input name="key" type="password" maxlength="300" autocomplete="off"></label>
+<label>Modèle <select name="model" required></select></label>
+<button type="submit" disabled>Vérifier et connecter</button>
+<p id="ai-status" role="status" aria-live="polite"></p>
+<p><a id="ai-key-link" href="https://platform.agnes-ai.com/settings/apiKeys" target="_blank" rel="noopener noreferrer" hidden>Créer une clé API Agnes</a></p>
+</form>
+</details>
+<details class="admin-fold" id="google-settings"><summary>Google Analytics et Search Console</summary>
+
+<form id="analytics-form">
+<h4>Tester Google Analytics</h4>
+<p id="ga-setup-state" role="status"></p>
+<p><a href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer">1. Ouvrir Google Analytics</a></p>
+<label>2. Colle l’ID de test ou le code Google Analytics complet
+<textarea name="testId" maxlength="3500" rows="2" placeholder="G-…"></textarea></label>
+<button type="submit" disabled>3. Enregistrer et activer le test</button>
+<p id="analytics-status" role="status" aria-live="polite"></p>
+<p id="ga-setup-test" hidden><a href="/?analytics_test=1" target="_blank" rel="noopener">Lancer le test GA4</a></p>
+<details>
+<summary>Préparer l’ouverture publique</summary>
+<label>ID ou code de la propriété GA4 de production <textarea name="productionId" maxlength="3500" rows="2" placeholder="G-…"></textarea></label>
+<label>Balise ou jeton HTML Search Console <textarea name="searchConsole" maxlength="500" rows="2" autocomplete="off"></textarea></label>
+<p>Dans Search Console, choisis « Préfixe de l’URL », puis « Balise HTML ». Tu pourras lancer la vérification Google à l’ouverture du site.</p>
+<p><a href="https://search.google.com/search-console/" target="_blank" rel="noopener noreferrer">Ouvrir Search Console</a> · <a href="/sitemap.xml">Ouvrir le sitemap</a></p>
+</details>
+</form>
+</details>
 </section>
 </main></body></html>

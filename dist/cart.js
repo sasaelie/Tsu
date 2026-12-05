@@ -1,3 +1,5 @@
+export const maxCartLines = 20;
+export const maxLineQuantity = 20;
 const cartKey = 'tsu-cart';
 
 function savedCart() {
@@ -14,9 +16,9 @@ export function createCart(products, onUpdate) {
   const available = new Map(products.map(product=>[product.id,product]));
   function add(id, variantId, quantity) {
     const variant = available.get(id)?.variants.find(option=>option.id===variantId);
-    if (!variant || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20) return false;
+    if (!variant || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > maxLineQuantity) return false;
     const existing = items.find(item=>item.id===id && item.variantId===variantId);
-    if (existing) existing.quantity = Math.min(20,existing.quantity+quantity);
+    if (existing) existing.quantity = Math.min(maxLineQuantity,existing.quantity+quantity);
     else items.push({id,variantId,quantity});
     return true;
   }
@@ -32,6 +34,8 @@ export function createCart(products, onUpdate) {
     items,
     product: id=>available.get(id),
     add(id,variantId,quantity) {
+      const existing = items.find(item=>item.id===id && item.variantId===variantId);
+      if (existing ? existing.quantity+quantity > maxLineQuantity : items.length >= maxCartLines) return false;
       if (!add(id,variantId,quantity)) return false;
       save();
       return true;
@@ -48,7 +52,7 @@ export function createCart(products, onUpdate) {
     change(index,delta) {
       const item = items[index];
       if (!item) return;
-      item.quantity = Math.min(20,item.quantity+delta);
+      item.quantity = Math.min(maxLineQuantity,item.quantity+delta);
       if (!item.quantity) items.splice(index,1);
       save();
     }

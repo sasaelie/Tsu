@@ -2,6 +2,16 @@
 
 La boutique fonctionne sur Sites avec une base SQLite/D1. Supabase assure déjà la veille du Journal. La migration concerne le serveur de la boutique, les comptes et leurs données. La consigne actuelle est de conserver l’accès privé.
 
+## Préproduction Vercel
+
+Vercel contrôle l’accès à la préproduction. Une fois entré, le visiteur peut parcourir la boutique et utiliser le panier de test. La fonction `api/index.mjs` exige la connexion propriétaire pour les pages et API de gestion. Le build `node worker/build.mjs --vercel` assemble le serveur, et le répertoire statique contient uniquement le fichier robots.txt qui refuse l’indexation. `npm ci && npm test` vérifie le comportement SQLite et PostgreSQL. Quatre images privées facultatives sont lues depuis `dist/journal-looks-*.webp` lors du build et restent ignorées par Git. Une scène absente est omise du Journal.
+
+Le schéma isolé est défini dans `supabase/shop/preproduction.sql`. Appliquer le SQL une seule fois, puis connecter la fonction avec un rôle serveur dédié ayant USAGE sur ce schéma, les droits SELECT/INSERT/UPDATE/DELETE sur ses tables, USAGE sur ses séquences et EXECUTE sur ses fonctions. Réserver les opérations de migration à un autre rôle. Utiliser une connexion PostgreSQL TLS avec vérification du certificat. Ne jamais utiliser un mot de passe de base dans le navigateur.
+
+Dans l’environnement Preview de Vercel, renseigner `TSU_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `TSU_OWNER_UUID` (utilisateur Supabase Auth confirmé), `ADMIN_EMAIL` et `TSU_PUBLIC_ORIGIN` (origine HTTPS exacte). La session Supabase du propriétaire précède la session d’administration propre à TSŪ. Prévoir le rattachement explicite de l’ancien identifiant propriétaire Sites lors du transfert des données. Reprendre le pepper et les clés de chiffrement existantes par un canal privé ou organiser la reconnexion des fournisseurs et la réinitialisation des comptes. Un secret aléatoire neuf ne déchiffre pas les anciennes connexions.
+
+L’adaptateur impose les paiements de test et la non-indexation. Pour la recette, adresser les événements Stripe de test au domaine autorisé et vérifier la réception depuis Stripe. Une protection supplémentaire posée par Vercel peut nécessiter un accès machine dédié. L’ouverture publique relève d’une bascule ultérieure.
+
 ## 1. Inventaire et sauvegarde
 
 - Consigner le commit et la version Sites réellement déployés, la configuration de visibilité, les migrations appliquées et les noms des variables serveur. Identifier les secrets encore actifs chez Stripe, Printful et le service e-mail. Les tenir hors du dépôt et des journaux.
@@ -23,7 +33,7 @@ La boutique fonctionne sur Sites avec une base SQLite/D1. Supabase assure déjà
 
 Le serveur actuel reçoit `oai-authenticated-user-id` et `oai-authenticated-user-email` de la passerelle Sites. Sur Vercel, retirer ces en-têtes dès l’entrée, y compris pour les pages d’administration, le MCP et le retour de paiement. Obtenir l’identité propriétaire depuis une session Supabase Auth vérifiée côté serveur, puis comparer l’identifiant utilisateur immuable avec le propriétaire configuré. Faire échouer l’accès si cette configuration manque. L’adresse e-mail seule ne suffit pas.
 
-Le contrôle de build de ce dépôt refuse le lancement Vercel sans adaptateur. Le build Worker refuse également l’environnement Vercel déclaré. Lors du portage, remplacer le contrôle de préparation par le build de l’adaptateur authentifié et ses tests de permissions. Le contrôle de build n’authentifie aucune requête.
+La fonction Vercel écarte les identités reçues dans les en-têtes HTTP et vérifie le compte propriétaire auprès de Supabase Auth. Le code de la boutique continue à vérifier sa propre session d’administration.
 
 ## 4. Préproduction privée et recette
 

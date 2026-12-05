@@ -66,6 +66,8 @@ function togglePassword(visible) {
 }
 function showMode(next) {
   mode=next;
+  get('open-login').setAttribute('aria-pressed',String(mode==='login'));
+  get('open-register').setAttribute('aria-pressed',String(mode==='register'));
   const register=mode==='register';
   const asking=mode==='reset-request';
   const resetting=mode==='reset-password';
@@ -143,6 +145,17 @@ function ticketEntry(ticket) {
   }
   return details;
 }
+function showAccountSection() {
+  const links = [...get('client-navigation').querySelectorAll('a')];
+  const active = links.find(link=>link.hash===location.hash) ?? links[0];
+  for (const link of links) {
+    get(link.hash.slice(1)).hidden = link!==active;
+    if (link===active) link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange',showAccountSection);
+
 async function refresh(openTicket) {
   account=await api('state');
   if (recovery && mode==='reset-password') { get('guest').hidden=false; get('client-panel').hidden=true; return; }
@@ -152,6 +165,7 @@ async function refresh(openTicket) {
     get('guest-news').hidden=location.hash!=='#newsletter';
     return;
   }
+  showAccountSection();
   get('client-email').textContent=account.email;
   const orders=get('order-list');
   orders.replaceChildren(...account.orders.map(orderEntry));
@@ -167,7 +181,7 @@ async function refresh(openTicket) {
     ? (account.verified?t('Inscription confirmée.','Subscription confirmed.'):account.emailReady
       ? t('Confirme ton adresse pour recevoir les e-mails.','Verify your address to receive emails.')
       : t('Inscription enregistrée. L’envoi d’e-mails sera disponible après configuration.','Subscription recorded. Email delivery is awaiting setup.'))
-    : t('Tu peux te désinscrire ici à tout moment.','You can unsubscribe here at any time.');
+    : t('Tu n’es pas inscrit à la newsletter.','You are not subscribed.');
   get('newsletter-choice').textContent=account.newsletter?t('Me désinscrire','Unsubscribe'):t('M’inscrire à la newsletter','Join the newsletter');
   get('request-verification').hidden=account.verified || !account.emailReady || !account.newsletter || Boolean(verification);
   get('confirm-verification').hidden=!verification;
@@ -210,5 +224,5 @@ ticketForm.onsubmit=event=>{
 get('newsletter-choice').onclick=event=>run(event.currentTarget,async()=>{await api('newsletter',{enabled:!account.newsletter}); await refresh(); notice(get('newsletter-state').textContent,'success');});
 get('request-verification').onclick=event=>run(event.currentTarget,async()=>{await api('send-verification',{}); notice(t('Lien de confirmation envoyé.','Verification link sent.'),'success');});
 get('confirm-verification').onclick=event=>run(event.currentTarget,async()=>{await api('verify',{token:verification}); verification=null; await refresh(); notice(t('Adresse confirmée.','Email verified.'),'success');});
-showMode(recovery?'reset-password':location.hash==='#newsletter'?'register':'login');
+showMode(recovery?'reset-password':location.hash==='#newsletter' && !verification?'register':'login');
 run(null,refresh);

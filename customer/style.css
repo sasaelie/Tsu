@@ -11,6 +11,8 @@
 .client textarea {resize:vertical;}
 .client button {justify-self:start;}
 .client-entry p {overflow-wrap:anywhere;}
+.client-actions [aria-current], .client-actions button[aria-pressed="true"] { font-weight: 750; background: var(--yellow); }
+#client-navigation a { padding: .6rem .75rem; }
 .ticket-message {white-space:pre-wrap; overflow-wrap:anywhere;}
 
 .owner-access a { display: inline-block; padding: .6rem .8rem; border: 2px solid; background: var(--yellow); font-weight: 800; }

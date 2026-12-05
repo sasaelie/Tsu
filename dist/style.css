@@ -250,6 +250,24 @@
   border: 2px solid var(--ink);
 }
 .journal-figure figcaption { margin-top: .5rem; }
+.journal-carousel { margin: 1rem 0 1.5rem; }
+.journal-carousel-track {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  gap: .75rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+}
+.journal-carousel-track .journal-figure {
+  min-width: 0;
+  margin: 0 0 .5rem;
+  scroll-snap-align: start;
+}
+.journal-carousel-track figcaption { font-weight: 750; }
+.journal-carousel #journal-carousel-hint { margin: .25rem 0 0; font-size: .875rem; }
 .editorial .journal-grid { margin-block: .85rem 1.4rem; }
 .editorial .journal-grid h3 { margin: 0 0 .35rem; font-size: 1.18rem; }
 .editorial .journal-grid li p { margin: .2rem 0; }
@@ -263,3 +281,20 @@
 .analytics-consent h2 { font-size: 1.3rem; line-height: 1.2; margin: 0; letter-spacing: normal; }
 .analytics-consent div { display: flex; flex-wrap: wrap; gap: .6rem; }
 .shop-footer #analytics-settings { text-align: left; width: fit-content; }
+
+.gallery-thumbs{display:flex;gap:.45rem;overflow-x:auto;margin-top:.75rem;padding:.2rem}
+.gallery-thumbs button{flex:0 0 3.8rem;padding:.18rem;border:2px solid transparent;background:#fff}
+.gallery-thumbs button[aria-pressed=true]{border-color:currentColor}
+.gallery-thumbs img{width:100%;height:3.55rem;object-fit:contain;display:block}
+
+.journal-lookbook{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:1rem;margin:1rem 0 1.5rem}
+.journal-look{display:flex;min-width:0;flex-direction:column;border:2px solid #17151b;box-shadow:4px 4px #17151b;background:#fff}
+.journal-look-photo{display:block;background:#f6efe3;padding:.55rem}
+.journal-look:nth-child(2) .journal-look-photo{background:#e9eafa}
+.journal-look:nth-child(3) .journal-look-photo{background:#f7e0e9}
+.journal-look-photo .picture{aspect-ratio:4/3;overflow:hidden}
+.journal-look-photo img{width:100%;height:100%;object-fit:contain}
+.journal-look-copy{display:flex;flex:1;flex-direction:column;align-items:flex-start;padding:.8rem}
+.journal-look-copy h3{margin:0;font-size:1.1rem;line-height:1.2}
+.journal-look-copy p{margin:.55rem 0}
+.journal-look-link{margin-top:auto;font-weight:700}

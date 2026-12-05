@@ -1,4 +1,4 @@
-import { createCart } from './cart.js';
+import { createCart, maxCartLines, maxLineQuantity } from './cart.js';
 import { setupAnalytics } from './analytics.js';
 
 const get = id=>document.getElementById(id);
@@ -54,11 +54,13 @@ function orderLine(item,index) {
       [1,'+',t('Ajouter une unité','Add one')]
     ]) {
       const id = 'qty-'+index+'-'+delta;
-      actions.append(button(symbol,()=>{
+      const adjust = button(symbol,()=>{
         cart.change(index,delta);
         renderCheckout();
         (get(id) || get('close-checkout')).focus();
-      },{id,'aria-label':description+' · '+product.name}));
+      },{id,'aria-label':description+' · '+product.name});
+      adjust.disabled = delta>0 && item.quantity>=maxLineQuantity;
+      actions.append(adjust);
     }
     node.append(actions);
   }
@@ -151,7 +153,9 @@ function renderCheckout() {
   const link = element('a',t('Livraison et retours','Shipping and returns'),{href:config.shippingPath});
   content.append(list,label,checkoutSummary(items,shipping),deliveryControls(items,shipping),link);
   if (!config.liveRequested) content.append(element('p',t('Préproduction · Aucun paiement réel','Preview · No real payments')));
-  if (config.checkoutMode && shipping) {
+  if (items.length > maxCartLines) {
+    content.append(element('p',t('Garde au maximum 20 variantes dans le panier pour continuer.','Keep up to 20 variants in the cart to continue.')));
+  } else if (config.checkoutMode && shipping) {
     const label = config.checkoutMode === 'live' ? t('Continuer vers le paiement','Continue to payment') :
       t('Continuer vers le paiement test','Continue to test payment');
     content.append(button(label,event=>pay(event.currentTarget,items,result),{class:'primary checkout-action'}));
@@ -163,19 +167,21 @@ function renderCheckout() {
   content.append(result);
 }
 async function pay(control,items,result) {
+  const lines = items.map(item=>({...item}));
+  const direct = Boolean(directOrder);
   control.disabled=true;
   result.textContent='';
   try {
     const response = await fetch('/api/checkout',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({country,lines:items,language:config.language,direct:Boolean(directOrder),postalCode:postalCodes[country]})
+      body:JSON.stringify({country,lines,language:config.language,direct,postalCode:postalCodes[country]})
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    if (!directOrder) {
-      try { sessionStorage.setItem(pendingCartKey,JSON.stringify({sessionId:data.sessionId,items})); } catch {}
+    if (!direct) {
+      try { sessionStorage.setItem(pendingCartKey,JSON.stringify({sessionId:data.sessionId,items:lines})); } catch {}
     }
-    measureCart('begin_checkout',items);
+    measureCart('begin_checkout',lines);
     location.assign(data.url);
   } catch (error) {
     result.textContent = error.message;
@@ -221,6 +227,10 @@ if (productForm) productForm.addEventListener('submit',event=>{
     measureCart('add_to_cart',[item]);
     get('product-feedback').textContent=t('Ajouté au panier.','Added to your cart.');
     get('product-feedback').dataset.tone='success';
+  } else {
+    const feedback = get('product-feedback');
+    feedback.textContent = t('Ajout impossible. Le panier accepte 20 variantes et 20 unités par variante.','Could not add this item. Your cart holds up to 20 variants and 20 units per variant.');
+    feedback.dataset.tone = 'error';
   }
 });
 function clearPurchasedCart(sessionId) {
@@ -302,4 +312,14 @@ if (promo) {
       promo.hidden=false;
     } catch {}
   },9000);
+}
+
+const gallery = document.querySelector('.product-gallery');
+if (gallery) {
+  const mainPhoto = gallery.querySelector('.product-photo img');
+  const photos = [...gallery.querySelectorAll('button[data-image]')];
+  for (const photo of photos) photo.onclick = ()=>{
+    mainPhoto.src = photo.dataset.image;
+    for (const candidate of photos) candidate.setAttribute('aria-pressed',String(candidate===photo));
+  };
 }

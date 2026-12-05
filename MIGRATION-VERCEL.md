@@ -4,7 +4,7 @@ La boutique fonctionne sur Sites avec une base SQLite/D1. Supabase assure déjà
 
 ## Préproduction Vercel
 
-La fonction `api/index.mjs` sert toutes les routes à travers un contrôle d’accès privé. Le build `node worker/build.mjs --vercel` assemble le serveur, et le répertoire statique contient uniquement le fichier robots.txt qui refuse l’indexation. `npm ci && npm test` vérifie le comportement SQLite et PostgreSQL. Quatre images privées facultatives sont lues depuis `dist/journal-looks-*.webp` lors du build et restent ignorées par Git. Une scène absente est omise du Journal.
+Vercel contrôle l’accès à la préproduction. Une fois entré, le visiteur peut parcourir la boutique et utiliser le panier de test. La fonction `api/index.mjs` exige la connexion propriétaire pour les pages et API de gestion. Le build `node worker/build.mjs --vercel` assemble le serveur, et le répertoire statique contient uniquement le fichier robots.txt qui refuse l’indexation. `npm ci && npm test` vérifie le comportement SQLite et PostgreSQL. Quatre images privées facultatives sont lues depuis `dist/journal-looks-*.webp` lors du build et restent ignorées par Git. Une scène absente est omise du Journal.
 
 Le schéma isolé est défini dans `supabase/shop/preproduction.sql`. Appliquer le SQL une seule fois, puis connecter la fonction avec un rôle serveur dédié ayant USAGE sur ce schéma, les droits SELECT/INSERT/UPDATE/DELETE sur ses tables, USAGE sur ses séquences et EXECUTE sur ses fonctions. Réserver les opérations de migration à un autre rôle. Utiliser une connexion PostgreSQL TLS avec vérification du certificat. Ne jamais utiliser un mot de passe de base dans le navigateur.
 

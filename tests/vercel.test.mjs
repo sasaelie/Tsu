@@ -11,11 +11,12 @@ const env={TSU_PUBLIC_ORIGIN:origin,TSU_DATABASE_URL:'fixture',SUPABASE_URL:'htt
   SUPABASE_PUBLISHABLE_KEY:'fixture',TSU_OWNER_UUID:'fixture-owner',ADMIN_EMAIL:'owner@example.test',TSU_AUTH_PEPPER:'fixture'};
 const owner={id:env.TSU_OWNER_UUID,email:env.ADMIN_EMAIL,email_confirmed_at:'2026-01-01'};
 
-test('la préproduction exige son propriétaire et garde les ventes désactivées',async()=>{
+test('la boutique de test accepte les visiteurs et réserve la gestion au propriétaire',async()=>{
   const header='oai-authenticated-user-id';
   const store={fetch:async(request,config)=>Response.json({owner:request.headers.get(header),mode:config.TSU_CHECKOUT_MODE})};
   const get=(path,headers={},verify=()=>Response.json(owner),config=env)=>previewRequest(new Request(origin+path,{headers}),config,store,()=>({}),verify);
-  assert.equal((await get('/',{[header]:'someone'})).status,401);
+  assert.deepEqual(await (await get('/',{[header]:'someone'})).json(),{owner:null,mode:'test'});
+  for (const path of ['/api/admin/state','/compte/index.js','/api/account/status','/mcp']) assert.equal((await get(path)).status,401);
   assert.equal((await get('/',{},undefined,{})).status,503);
   assert.equal((await get('/api/stripe/webhook/live')).status,404);
   assert.equal((await get('/admin',{cookie:'__Host-tsu_preview=fixture'},()=>Response.json({...owner,id:'someone'}))).status,403);
@@ -39,6 +40,14 @@ test('PostgreSQL sert la boutique, les comptes et les mises à jour atomiques',a
   assert.equal(structure.rows[0].n,25);
   assert.equal((await hit('/')).status,200);
   assert.equal((await hit('/en/blog')).status,200);
+  const visit=(path,options={})=>previewRequest(new Request(origin+path,options),{
+    TSU_PUBLIC_ORIGIN:origin,TSU_DATABASE_URL:'fixture'
+  },app,()=>DB,()=>assert.fail('La visite sollicite Supabase Auth'));
+  for (const path of ['/','/boutique','/en/shop','/cart.js','/api/catalog']) assert.equal((await visit(path)).status,200,path);
+  const checkout=await visit('/api/checkout',{method:'POST',headers:{origin,'content-type':'application/json'},body:'{}'});
+  assert.equal(checkout.status,503);
+  assert.match((await checkout.json()).error,/paiement/);
+  assert.equal((await visit('/api/admin/state')).status,503);
   const register={email:'test@example.test',password:'example-test-password'};
   assert.equal((await hit('/api/customer/register',register)).status,200);
   assert.equal((await hit('/api/customer/login',register)).status,200);
@@ -58,12 +67,12 @@ test('PostgreSQL sert la boutique, les comptes et les mises à jour atomiques',a
 test('activation réservée à l’adresse propriétaire avant le rattachement Supabase',async()=>{
   const pending={...env,TSU_OWNER_UUID:''};
   const page=origin+'/preview/login';
-  const unavailable=()=>assert.fail('Accès à la boutique avant le rattachement');
+  const unavailable=()=>assert.fail('Appel inattendu pendant l’activation');
   const get=path=>previewRequest(new Request(origin+path,{headers:{accept:'text/html'}}),pending,{},unavailable);
-  assert.match(await (await get('/preview/login')).text(),/Activer mon accès de test/);
-  assert.equal((await get('/')).headers.get('location'),'/preview/login');
-  assert.equal((await get('/admin')).status,503);
-  assert.equal((await get('/api/catalog')).status,503);
+  assert.match(await (await get('/preview/login')).text(),/Activer mon accès administrateur/);
+  assert.equal((await get('/admin')).headers.get('location'),'/preview/login');
+  assert.equal((await get('/compte')).headers.get('location'),'/preview/login');
+  assert.equal((await get('/api/admin/state')).status,401);
 
   const submit=(email,password,originHeader,authFetch)=>previewRequest(new Request(page,{method:'POST',
     headers:{origin:originHeader},body:new URLSearchParams({email,password})}),pending,{},unavailable,authFetch);

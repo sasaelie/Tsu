@@ -144,9 +144,10 @@ async function handle(request, env, ctx) {
       .map(product=>({ ...product, variants:product.variants.map(({syncId,catalogId,...variant})=>variant) }));
     return json({ items, settings, stripe:await stripeEnabled(env) });
   }
-  if (method === 'POST' && pathname === '/api/checkout/result' && (owner || salesEnabled(env))) return checkoutResult(request,env);
-  if (method === 'POST' && pathname === '/api/checkout' && (owner || salesEnabled(env))) return checkout(request,env,origin);
-  if (method === 'POST' && pathname === '/api/delivery/estimate' && (owner || salesEnabled(env))) return deliveryQuote(request,env);
+  const allowCheckout = Boolean(owner) || salesEnabled(env) || (env.TSU_PREVIEW_GUEST_CHECKOUT === true && env.TSU_CHECKOUT_MODE === 'test');
+  if (method === 'POST' && pathname === '/api/checkout/result' && allowCheckout) return checkoutResult(request,env);
+  if (method === 'POST' && pathname === '/api/checkout' && allowCheckout) return checkout(request,env,origin);
+  if (method === 'POST' && pathname === '/api/delivery/estimate' && allowCheckout) return deliveryQuote(request,env);
   if (method === 'GET' && pathname === '/api/admin/customers') {
     const {count} = await env.DB.prepare('SELECT COUNT(*) AS count FROM customers WHERE verified_at IS NOT NULL AND newsletter_at IS NOT NULL').bind().first();
     return json({tickets:await customerTickets(env),count,emailReady:customerEmailReady(env)});

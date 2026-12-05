@@ -1,8 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node scripts/build-vercel.mjs",
+  "buildCommand": "node scripts/build-vercel.mjs && node scripts/check-guest-session.mjs",
   "outputDirectory": ".vercel-static",
-  "functions": { "api/index.mjs": { "includeFiles": "server/supabase-root.crt" } },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "server/supabase-root.crt"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ]
 }

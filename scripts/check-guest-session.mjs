@@ -10,6 +10,13 @@ const run='recette/checkout-be-fr-20261205';
 assert.equal(env.VERCEL_ENV,'preview');
 assert.equal(env.VERCEL_GIT_COMMIT_REF,run);
 assert.match(env.STRIPE_TEST_KEY || '',/^(?:rk|sk)_test_/);
+const accountResponse=await fetch('https://api.stripe.com/v1/account',{
+  headers:{authorization:'Bearer '+env.STRIPE_TEST_KEY},redirect:'error',signal:AbortSignal.timeout(10000)
+});
+if (accountResponse.ok) {
+  const account=await accountResponse.json();
+  if (/^acct_[A-Za-z0-9]+$/.test(account.id)) console.log('Compte du bac à sable Stripe utilisé par Vercel : '+account.id);
+} else console.log('Lecture du compte Stripe : HTTP '+accountResponse.status);
 const pool=new pg.Pool({connectionString:shopDatabaseUrl(env.TSU_DATABASE_URL),max:3,connectionTimeoutMillis:10000});
 const database=shopDatabase(pool);
 const request=(path,options)=>previewRequest(new Request(new URL(path,env.TSU_PUBLIC_ORIGIN),options),env,app,()=>database);
@@ -22,8 +29,21 @@ try {
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[run+country]);
-      const prior=await client.query("SELECT id FROM tsu_preprod.shop_orders WHERE data::jsonb->>'qaRun'=$1 AND data::jsonb->>'country'=$2",[run,country]);
-      if (!prior.rowCount) {
+      const prior=await client.query("SELECT id,session_id FROM tsu_preprod.shop_orders WHERE data::jsonb->>'qaRun'=$1 AND data::jsonb->>'country'=$2",[run,country]);
+      if (prior.rowCount) {
+        const {id,session_id}=prior.rows[0];
+        assert.match(session_id,/^cs_test_[a-zA-Z0-9]+$/);
+        const remote=await fetch('https://api.stripe.com/v1/checkout/sessions/'+session_id,{
+          headers:{authorization:'Bearer '+env.STRIPE_TEST_KEY},redirect:'error',signal:AbortSignal.timeout(8000)
+        });
+        assert.equal(remote.status,200);
+        const session=await remote.json();
+        assert.equal(session.livemode,false);
+        assert.equal(session.client_reference_id,id);
+        assert.equal(session.currency,'eur');
+        assert.equal(session.amount_total,2499);
+        console.log('Vérification Stripe '+country+' : '+session.amount_total+' centimes EUR, '+session.payment_status+', session '+session.status+'.');
+      } else {
         const response=await request('/api/checkout',{method:'POST',headers:{origin:env.TSU_PUBLIC_ORIGIN,'content-type':'application/json'},
           body:JSON.stringify({lines:[{id:product.id,variantId:product.variants[0].id,quantity:1}],country,language:'fr'})});
         assert.equal(response.status,200,'Création de session refusée (HTTP '+response.status+')');
